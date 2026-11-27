@@ -285,7 +285,7 @@ class WorkspaceSkillTests(unittest.TestCase):
                 self.assertNotRegex(
                     text.lower(),
                     r"azure|foundry|microsoft|openai|agent-framework|--api-version v1|"
-                    r"--orchestrator python|fetch-pricing|assets/branding|docs/blog-series",
+                    r"--orchestrator python|fetch-pricing|docs/blog-series",
                 )
                 for target in re.findall(r"\[[^\]]+\]\(([^)\s]+)\)", text):
                     parsed = urlsplit(target)

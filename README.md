@@ -1,5 +1,7 @@
 # Amazon Bedrock Handwriting Grader Skills
 
+![Amazon Bedrock Handwriting Grader project logo](assets/branding/wordmark.png)
+
 Human-reviewed handwriting grading with **Amazon Bedrock** and actual Strands
 integrations: **`BedrockModel`** for generative text/image input, bounded
 Strands tools for Titan embeddings/Stability image generation, and **`MCPClient`**
