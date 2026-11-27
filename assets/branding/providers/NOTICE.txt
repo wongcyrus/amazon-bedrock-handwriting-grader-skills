@@ -1,0 +1,17 @@
+Amazon Bedrock service icon
+
+Source: AWS architecture icons
+https://aws.amazon.com/architecture/icons/
+
+Package:
+https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip
+
+Original archive member:
+Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/64/Arch_Amazon-Bedrock_64.svg
+
+amazon-bedrock.svg is the unchanged official asset from that package.
+The project artwork includes the icon at its original aspect ratio and colors.
+
+The service icon and AWS marks belong to Amazon Web Services. They are not
+relicensed under this project's license; see AWS's published usage terms.
+This independent project is not affiliated with or endorsed by AWS.

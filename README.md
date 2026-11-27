@@ -2,6 +2,9 @@
 
 ![Amazon Bedrock Handwriting Grader project logo](assets/branding/wordmark.png)
 
+Service icon from [AWS architecture icons](https://aws.amazon.com/architecture/icons/).
+Independent project; not affiliated with or endorsed by AWS.
+
 Human-reviewed handwriting grading with **Amazon Bedrock** and actual Strands
 integrations: **`BedrockModel`** for generative text/image input, bounded
 Strands tools for Titan embeddings/Stability image generation, and **`MCPClient`**

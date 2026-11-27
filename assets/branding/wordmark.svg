@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="600" viewBox="0 0 1800 600" role="img" aria-labelledby="title description">
   <title id="title">Amazon Bedrock Handwriting Grader</title>
-  <desc id="description">Independent orange and navy project branding. Human-reviewed handwriting grading with Strands Agents. Not an official AWS logo or endorsement.</desc>
+  <desc id="description">Orange and navy project branding with the official Amazon Bedrock service icon. Human-reviewed handwriting grading with Strands Agents. Independent project; not affiliated with or endorsed by AWS.</desc>
   <rect width="1800" height="600" fill="#ffffff"/>
   <g transform="translate(28 20) scale(0.546875)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <image href="providers/amazon-bedrock.svg" x="294" y="230" width="176" height="176"/>
     <path d="M610 150H260C218 150 184 184 184 226V802C184 844 218 878 260 878H738C780 878 814 844 814 802V354L610 150Z" stroke="#ff9900" stroke-width="50"/>
     <path d="M610 150V292C610 326 638 354 672 354H814" stroke="#ff9900" stroke-width="50"/>
     <path d="M252 602C295 538 351 458 383 465C421 472 395 557 374 620C351 687 393 668 454 617C520 562 541 562 567 626C582 664 598 684 621 677" stroke="#232f3e" stroke-width="54"/>
