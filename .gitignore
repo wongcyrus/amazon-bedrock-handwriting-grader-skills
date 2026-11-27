@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.playwright-mcp/
+.env
+exam.yaml
+*.exam.yaml
+config.yaml
+/example/priced-*.yaml
+# Original exam/roster documents stay local; tests use synthetic fixtures.
+/example/
+*.config.yaml
+/ITE3101 CA Test/
+/Real Test/
+data/
+output/
+cache/
+smtp.config
+*-key.json
+*.zip
+scratch/

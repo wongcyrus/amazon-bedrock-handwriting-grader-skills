@@ -1,0 +1,74 @@
+# AWS credential resolution uses your IAM role or configured AWS profile.
+# No keys, inference profiles, subscriptions or cross-region routing are created.
+# Standard pinned setup: Kimi/Titan/Web Answer use us-east-1.
+# Keep optional Stability images in the separate us-west-2 image configuration.
+# Never switch models or regions automatically when a request fails.
+amazon_bedrock:
+  region: us-east-1
+  # profile: school-grading
+  # Optional; when absent it is derived from the required region.
+  # endpoint: https://bedrock-runtime.us-east-1.amazonaws.com
+models:
+  annotation: moonshotai.kimi-k2.5
+  marking_scheme: moonshotai.kimi-k2.5
+  ocr: moonshotai.kimi-k2.5
+  batch_metadata_ocr: moonshotai.kimi-k2.5
+  grading: moonshotai.kimi-k2.5
+  batch_grading: moonshotai.kimi-k2.5
+  moderation: moonshotai.kimi-k2.5
+  analytics: moonshotai.kimi-k2.5
+  student_feedback: moonshotai.kimi-k2.5
+  # Optional paid semantic grouping through a bounded Strands tool:
+  # embedding: amazon.titan-embed-text-v2:0
+# Advanced, explicitly reviewed overrides only; the standard setup stays pinned.
+# Text-only moderation/analytics override: zai.glm-5.
+# Vision override: qwen.qwen3-vl-235b-a22b (prompted, validated JSON;
+# not native strict JSON). GLM cannot be assigned to vision or grading stages.
+# Optional Stability image reports use a separate image-model-config.yaml.template.
+embedding_options:
+  max_requests: 1000
+  dimensions: 1024
+# Optional existing IAM-authenticated managed AgentCore Web Answer target.
+# No Gateway, target, role or subscription is created by the grader.
+# Web Answer is exposed in us-east-1; it uses geographic cross-region inference.
+# agentcore_web_answer:
+#   gateway_url: https://GATEWAY.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp
+#   region: us-east-1
+#   tool_name: TARGET___WebAnswer
+#   max_queries: 20
+caching:
+  enabled: false
+  scope: run
+  agents: {}
+# Read-only discovery: discover-models (offline), discover-bedrock (explicit AWS).
+# Manually review current AWS rates before paid use. There is no automatic lookup.
+# pricing_lookup: {region: us-east-1, deployment_type: in-region}
+# Populate private pricing.<exact-model-ID>: {input: ..., cached: ..., output: ...}
+# Rates are USD per million tokens; never copy guessed rates from examples.
+# Embedding pricing uses only {input: ...}, not cached/output token rates.
+pricing: {}
+# Each private pricing_sources.<exact-model-ID> must include:
+#   model: the same exact model ID
+#   verification: manual
+#   verified_at: a timezone-bearing UTC timestamp from today, not in the future
+#   bedrock_endpoint: https://bedrock-runtime.us-east-1.amazonaws.com
+#   region: us-east-1
+#   currency: USD
+#   unit: USD per million tokens
+#   source: https://aws.amazon.com/bedrock/pricing/
+# Every actual attempt rechecks the digest, endpoint, region, model and UTC date.
+pricing_sources: {}
+# Web Answer pricing is per managed cited-answer request, not per search/token.
+# Gateway/transport charges are additional; estimates are not AWS invoices.
+web_answer_pricing: {}
+# Populate request: ... only after a real review of current AWS prices.
+# web_answer_pricing_source must bind:
+#   verification: manual
+#   verified_at: a timezone-bearing UTC timestamp from today, not in the future
+#   gateway_url: the exact configured AgentCore Gateway /mcp URL
+#   tool_name: the exact configured TARGET___WebAnswer
+#   region: us-east-1
+#   currency: USD
+#   unit: USD per Web Answer request
+#   source: https://aws.amazon.com/bedrock/agentcore/pricing/
+web_answer_pricing_source: {}

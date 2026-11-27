@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amazon-bedrock-handwriting-grader-skills"
+version = "0.1.0"
+description = "Human-reviewed handwriting grading with Amazon Bedrock and Strands Agents"
+requires-python = ">=3.11"
+dependencies = [
+  "PyYAML>=6,<7",
+  "openpyxl>=3.1,<4",
+  "pypdf>=6.5,<7",
+  "Pillow>=11,<13",
+  "matplotlib>=3.9,<4",
+  "strands-agents==1.67.0",
+  "boto3>=1.44.12,<2",
+  "pydantic>=2,<3",
+  "mammoth>=1.8,<2",
+  "html2text>=2024.2.26",
+  "python-docx>=1,<2",
+  "python-pptx>=1,<2",
+  "pypdfium2>=4.30,<6",
+]
+
+[project.optional-dependencies]
+browser-test = ["playwright>=1.55,<2"]
+
+[project.scripts]
+handwriting-grader = "handwriting_grader.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+handwriting_grader = ["editor.html", "score_editor.html"]

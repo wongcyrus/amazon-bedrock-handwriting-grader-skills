@@ -1,0 +1,32 @@
+# Optional image reports only. Copy to a private YAML and review current prices.
+# This explicit us-west-2 exception never changes the main us-east-1 configuration.
+# Stable Image Core is not available in us-east-1; do not silently reroute requests.
+# AWS credentials use your role or configured profile. No resources are created.
+# AWS marks this model LEGACY; retirement is scheduled for 2027-05-09.
+# Check existing access and third-party terms. There is no provider fallback.
+amazon_bedrock:
+  region: us-west-2
+  # profile: school-grading
+models:
+  analytics_image: stability.stable-image-core-v1:1
+image_options:
+  max_requests: 100
+# One PNG per request; fixed 3:2 aspect ratio and standard provider output.
+# Image-to-image editing and other providers/models are not implemented.
+pricing: {}
+# Populate pricing.stability.stable-image-core-v1:1 with {image: ...}.
+# Use the exact model ID as ONE YAML key, not nested dotted keys.
+pricing_sources: {}
+# The matching pricing_sources entry must bind:
+#   model: stability.stable-image-core-v1:1
+#   kind: image
+#   size: "3:2"
+#   quality: standard
+#   verification: manual
+#   verified_at: a timezone-bearing UTC timestamp from today, not in the future
+#   bedrock_endpoint: https://bedrock-runtime.us-west-2.amazonaws.com
+#   region: us-west-2
+#   currency: USD
+#   unit: USD per image
+#   source: https://aws.amazon.com/bedrock/pricing/
+# Never copy guessed rates or refresh timestamps without reviewing current prices.
