@@ -82,6 +82,111 @@ class WorkspaceSkillTests(unittest.TestCase):
         self.assertRegex(text, r"zai\.glm-5.*?\*\*text-only moderation/analytics\*\*")
         self.assertIn("Qwen VL lacks Amazon Bedrock strict JSON support", text)
 
+    def test_skill_only_execution_forbids_ad_hoc_paid_diagnostics_and_wrappers(self):
+        text = self.skill_text()
+        boundary = text.split("## Mandatory CLI-only paid execution", 1)[1].split(
+            "## Scope and availability", 1)[0]
+        for requirement in (
+            "Every paid model operation must use a documented `handwriting-grader` CLI command",
+            "diagnostics, synthetic-image tests, recovery and comparisons",
+            "Never write or run an ad hoc inference wrapper",
+            "`python -c`", "`runpy`", "direct `BedrockClient`/`BedrockModel` construction",
+            "Using Strands inside custom code does not make it a skill/CLI execution",
+            "Cost consent does not waive this CLI-only boundary",
+            "If no documented CLI command supports the required operation, stop",
+            "Do not invent a diagnostic command or send a trial request",
+            "skill-only execution is not permission to implement a workaround",
+            "Read-only AWS control-plane and Price List API queries remain allowed",
+            "Never describe assistant-prepared content as a model result",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, boundary)
+        for name in ("workflow.md", "pricing.md", "regions.md"):
+            reference = " ".join((SKILL / "references" / name).read_text().split())
+            with self.subTest(reference=name):
+                self.assertIn("CLI-only paid execution", reference)
+
+    def test_skill_requires_existing_code_before_workflow_or_repair(self):
+        contract = self.skill_text().split("## Reuse-first execution contract", 1)[1].split(
+            "## Mandatory optional-choice checkpoints", 1)[0]
+        for requirement in (
+            "running the existing skill, not developing a replacement",
+            "workflow requests, not permission to rewrite the implementation",
+            "handwriting-grader COMMAND --help",
+            "Locate the existing handler",
+            "Reuse those commands, validators, editors and report builders",
+            "Separate instruction repair from implementation repair",
+            "explicit bounded source-change authorization",
+            "no standalone OCR-review or paid diagnostic CLI",
+            "K3.1 is layout-only",
+            "Preserve earlier code changes, original outputs and approvals",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, contract)
+        self.assertLess(contract.index("Read its linked reference"), contract.index("Explain the current stage"))
+
+    def test_skill_requires_proactive_plain_language_optional_decisions(self):
+        choices = self.skill_text().split("## Mandatory optional-choice checkpoints", 1)[1].split(
+            "## Mandatory CLI-only paid execution", 1)[0]
+        for requirement in (
+            "Assume the teacher does not know which options exist",
+            "plain language",
+            "available structured question tool",
+            "After grading, before score review",
+            "No grouping; free word-overlap grouping; or paid meaning-based grouping",
+            "After score approval",
+            "visual infographics",
+            "After analysis approval",
+            "text-only presentation or visual infographics",
+            "Stop for unresolved optional choices",
+            "do not silently skip or enable them",
+            "does not mean the user declined embeddings",
+            "Word/PPT does not select infographics",
+            "`undecided`, `selected`, `skipped`, or `not applicable`",
+            "Reuse valid explicit decisions on resume",
+            "not a claim that the CLI implements an optional-choice wizard",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, choices)
+        for name in ("workflow.md", "grading.md", "flow-and-parity.md"):
+            text = " ".join((SKILL / "references" / name).read_text().split())
+            with self.subTest(reference=name):
+                self.assertIn("meaning-based", text)
+                self.assertIn("infographics", text)
+        grading = " ".join((SKILL / "references" / "grading.md").read_text().split())
+        self.assertIn("Start `review-grading --exam /path/to/exam.yaml` yourself", grading)
+        self.assertNotIn("Ask the teacher to run `review-grading", grading)
+
+    def test_index_preserves_workflow_and_decisions_across_resumes(self):
+        index = self.skill_text().split("## Teacher output index", 1)[1].split(
+            "## Prepare or resume an exam", 1)[0]
+        for requirement in (
+            "Persistent workflow ledger, not a fresh free-flow plan on every run",
+            "Read the existing index before choosing the next step",
+            "Keep the same four sections and stage order across refreshes",
+            "Current deliverables", "Workflow ledger", "Decisions and next step",
+            "Run history and costs",
+            "Keep every stage visible",
+            "Keep selection, execution, human approval and paid consent separate",
+            "Explicitly include embeddings and infographics even before they are ready",
+            "A refresh must not reset choices to defaults",
+            "Change the agreed plan only after an explicit user decision",
+            "Changed inputs or stale approvals block the affected stages",
+            "Record the next supported command or human action before pausing",
+            "Do not treat an index entry as authorization",
+            "leaving unknown choices `undecided`",
+            "<!-- handwriting-grading:index:start -->",
+            "<!-- handwriting-grading:index:end -->",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, index)
+        workflow = " ".join((SKILL / "references" / "workflow.md").read_text().split())
+        self.assertIn("Read the existing index before choosing the next step", workflow)
+        self.assertIn("Stale evidence changes readiness, not the user's selection", workflow)
+        self.assertIn("These helpers add no automatic execution or new approval schema", workflow)
+        self.assertIn("build-index --exam", index)
+        self.assertIn("workflow-plan --exam", workflow)
+
     def test_metadata_gate_precedes_answers_and_survives_recovery(self):
         text = self.skill_text()
         gate = text.split("**ALL-script metadata-only identity gate:**", 1)[1]
@@ -126,13 +231,16 @@ class WorkspaceSkillTests(unittest.TestCase):
             "us-west-2",
             "text-to-image one PNG",
             "fixed 3:2 aspect ratio and standard pricing quality",
-            "Image editing/reference images and arbitrary image models are unsupported",
+            "us.stability.stable-image-control-sketch-v1:0",
+            "aggregate-score chart as a reference",
+            "Arbitrary image editing/reference images and arbitrary image models are unsupported",
             "LEGACY since 2026-11-09",
             "EOL 2027-05-09T08:00Z",
             "explicit opt-in, never a core-grader default",
             "Existing access may be required",
-            "does not promise another account's access",
-            "No image inference or subscription was made",
+            "does not establish legacy eligibility",
+            "30 days",
+            "before every request",
             "No alternative third-party generative provider was verified",
         ):
             with self.subTest(capability=capability):
@@ -276,6 +384,71 @@ class WorkspaceSkillTests(unittest.TestCase):
         self.assertIn("must block paid requests before model invocation", pricing)
         self.assertIn("never authorizes a new paid stage", pricing)
         self.assertIn("AWS billing is authoritative", pricing)
+
+    def test_region_review_requires_live_interactive_editor_not_static_substitute(self):
+        skill = self.skill_text()
+        regions = " ".join(
+            (SKILL / "references" / "regions.md").read_text(encoding="utf-8").split()
+        )
+        self.assertIn("Start `handwriting-grader review-regions --exam /private/exam.yaml` yourself", skill)
+        for requirement in (
+            "The assistant starts the interactive editor",
+            "not a static HTML export",
+            "Verify that the process is running",
+            "/api/state",
+            "including `/#TOKEN`",
+            "Keep the server running across turns",
+            "Save and mark reviewed",
+            "Approve all regions",
+            "Do not substitute static HTML",
+            "chat approval form",
+            "Previews are supplementary",
+            'If the teacher asks "how to review"',
+            "Do not claim the editor is ready until its responsiveness has been verified",
+            "must not click approval controls",
+            "Verify the approval is current",
+            "Stop the local `review-regions` server after verified approval or cancellation",
+            "explicitly chosen offline/manual alternative",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, regions)
+
+    def test_pricing_guidance_uses_official_api_without_user_rate_research(self):
+        skill = self.skill_text()
+        pricing = " ".join(
+            (SKILL / "references" / "pricing.md").read_text(encoding="utf-8").split()
+        )
+        self.assertIn("query the official AWS Price List API first", skill)
+        self.assertIn("preferring the official Python SDK (`boto3`)", skill)
+        for requirement in (
+            "Do not ask the user to look up public rates or supply pricing evidence",
+            "Prefer the official Python SDK (`boto3`)",
+            "Use AWS CLI only when the SDK is unavailable",
+            "pricing.get_paginator(\"get_products\")",
+            "An IAM denial or missing catalog product is not an SDK limitation",
+            "Paid inference still requires the documented grading CLI and Strands integration",
+            "aws pricing describe-services",
+            "aws pricing get-attribute-values",
+            "aws pricing get-products",
+            "Field=model,Value=Kimi K2.5",
+            "Field=regionCode,Value=us-east-1",
+            "Allow full pagination",
+            "terms.OnDemand",
+            "exclude `-mantle-`, priority, flex and hosted-batch entries",
+            "decimal.Decimal",
+            "Preserve the raw response",
+            "actual retrieval time in UTC",
+            "official AWS public Price List Bulk API/catalog",
+            "Do not ask the user to supply an unpublished rate",
+            "prompt_caching: disabled",
+            "prompt_caching=False",
+            "Without that declaration, `cached` remains required",
+            "Application response caching (`caching.enabled`) is separate",
+            "Unexpected reported cache reads without a rate remain UNPRICED/null",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, pricing)
+        self.assertNotIn("No automated retail-price fetch is provided", pricing)
 
     def test_workspace_guidance_does_not_reintroduce_original_provider_commands(self):
         documents = [ROOT / "README.md", *SKILL.rglob("*.md"), *(ROOT / "docs").rglob("*.md")]

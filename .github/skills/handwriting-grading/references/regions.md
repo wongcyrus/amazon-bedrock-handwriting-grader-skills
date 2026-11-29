@@ -8,9 +8,19 @@
   and approve the rubric (`approve-rubric --confirm-reviewed`) before running `suggest-regions`
   so the Strands Amazon Bedrock request includes the finalized question IDs; teachers still check coverage.
 - The project's Python environment (PDF rendering uses pure-Python `pypdfium2`; no Poppler install needed).
-- An approved output location; `output_dir/regions` must not already exist.
+- An approved output location; `output_dir/regions` must not already exist for
+  initial preparation. When resuming prepared regions, verify and reuse the
+  existing run; do not prepare again or replace its evidence.
 
 ## Procedure
+
+**CLI-only paid execution:** proposals use `handwriting-grader suggest-regions`,
+not assistant-written inference scripts or direct model-client calls.
+Synthetic diagnostic requests have the same boundary; no documented standalone
+paid diagnostic command exists. If the CLI cannot perform an operation, stop
+and explain it. Inspect retained errors/read-only metadata and require explicit
+repository-change authorization before adding and testing a first-class feature.
+Do not silently substitute locally measured boxes for genuine model suggestions.
 
 1. Run `handwriting-grader prepare-regions --exam /path/to/exam.yaml`.
    It renders the first script into `output_dir/regions/images/`; it does not
@@ -24,20 +34,51 @@
    repeating it with `--confirm-cost`. One page is submitted per request;
    retries or partial failures can add cost. Check model access and current
    pricing separately. A failure is not proof that no requests were billed.
-3. Run `handwriting-grader review-regions --exam /path/to/exam.yaml`.
-   Open the complete localhost URL shown in the terminal. Do not share its
-   temporary token. The server runs until stopped with Ctrl+C; once regions are
-   approved, stop the local `review-regions` server.
+   Failed attempts retain private service details/request IDs when available in
+   `regions/telemetry/bedrock_failures.jsonl`; their unknown usage is UNPRICED,
+   not zero. Preserve the file and inspect the actual error before proposing
+   separately consented diagnostics or recovery. Never retry merely to expose
+   an error message, silently change request options, or fabricate an explanation.
+3. **The assistant starts the interactive editor**, not just instructions for
+   the teacher to start it:
+   `handwriting-grader review-regions --exam /path/to/exam.yaml`.
+   This is a local HTTP server with a live editable canvas, not a static HTML
+   export. Verify that the process is running and its localhost page responds;
+   verify the authenticated `/api/state` read-only endpoint when possible.
+   Give the teacher the complete printed private localhost URL, including
+   `/#TOKEN`, and explain that the fragment authenticates the editor.
+   Do not publish the token, store it in the output index or send it to external
+   services. Opening the editor makes no paid requests.
+   Keep the server running across turns while the teacher edits, using the
+   execution tool's supported persistent/background mode. Do not start it as a
+   short-lived command that will be terminated before the teacher can use it.
+   If persistent hosting is unavailable, disclose that limitation and give the
+   exact command for the teacher to run in a separate terminal.
+   **Do not substitute static HTML, screenshots, crop previews, `xdg-open` or a
+   chat approval form for the interactive editor.** Previews are supplementary.
+   Use an offline/manual alternative only if the teacher explicitly requests it
+   or the server cannot be made available, and explain the remaining review gates.
+   If the teacher asks "how to review", direct them to this running editor and
+   explain its actual controls. Do not respond only with a file path or a command
+   for opening a static preview. Do not claim the editor is ready until its
+   responsiveness has been verified.
 4. When AI suggestions exist, they are automatically loaded across all pages
    on startup. The Load AI suggestions button can also reload them across all
    pages. On each page, adjust boxes (drag to draw with live preview, move,
    resize with handle, relabel, delete, or nudge a selected box with Arrow
    keys / `Shift+Arrow` and remove with `Delete`/`Backspace` when the canvas
-   is focused). Save and mark each page reviewed. Check all answer and
+   is focused). Click **Save and mark reviewed** on each page. Check all answer and
    metadata regions; the ID box must be on the first page.
-5. Approve all regions only after reviewing every page. The editor writes
-   `annotations.json` and a separate hash-based `approval.json`. Alternatively,
-   after editing `annotations.json` directly, run:
+5. After checking every page and box, the teacher clicks **Approve all regions**.
+   The assistant must not click approval controls, mark pages reviewed, submit
+   approval API requests or infer review from a saved draft on the teacher's
+   behalf. The editor writes `annotations.json` and a separate hash-based
+   `approval.json`. Verify the approval is current against the actual source,
+   configuration, images and annotations before moving on.
+   Stop the local `review-regions` server after verified approval or cancellation;
+   do not stop it while the teacher is still reviewing.
+   Only for an explicitly chosen offline/manual alternative, after the teacher
+   reviews and edits `annotations.json` directly, run:
    `handwriting-grader approve-regions --exam /path/to/exam.yaml --confirm-reviewed`.
    Saving another edit invalidates approval; source PDF, page images or configuration
    changes block the run.

@@ -8,8 +8,76 @@ through actual Strands `MCPClient`. No direct SDK fallback, Converse embeddings
 or autonomous application agent is used. Deterministic Python orchestration retains gates.
 Models never grant approvals.
 
-1. **Orient:** inspect existing configurations, artifacts and current hash-bound
-   approvals; reuse valid known settings and ask only unresolved decisions.
+**CLI-only paid execution:** every model call, including a diagnostic or
+synthetic test, must originate from a documented `handwriting-grader` command.
+Never substitute an ad hoc Python/SDK wrapper, even if it uses Strands and has
+cost consent. If the required CLI capability is missing, stop and disclose it;
+use existing error journals/read-only AWS metadata, not a custom paid probe.
+Do not invent commands or implement workarounds during a skill-only test.
+Explicitly authorized repository changes must be offline-tested separately.
+
+## Execution and choice checkpoints
+
+Run the existing skill, not a replacement. Before planning a stage, read its
+reference and CLI help, locate the existing handler/helpers, and reuse them.
+"Next step" and "skill tester" do not authorize source changes. Instruction
+fixes are documentation work; an implementation repair needs a separately
+authorized minimal patch to the existing path, not another workflow or script.
+Missing standalone OCR/cross-check/diagnostic commands are gaps to disclose,
+not stages to invent. See the [reuse-first contract](../SKILL.md#reuse-first-execution-contract).
+
+Assume the user does not know the options exist. Give an upfront plain-language
+roadmap and ask explicit select/skip choices at the relevant checkpoints:
+preparation alternatives; **no/free word-overlap/paid meaning-based grouping
+(embeddings) before score review**; reports/statistics/AI feedback/Word/PPT/
+**visual infographics**/export/email/retention after score approval; and
+text-only versus illustrated reports after analysis approval. Selected
+infographics can wait for analysis approval; do not omit the option until then.
+Explain purpose, offline/paid status and prerequisites, not just command names.
+
+Never infer "skipped" from silence or a default, nor "selected" from "next step".
+Record `undecided`, `selected`, `skipped`, or `not applicable` in existing private
+session/index guidance and reuse valid decisions on resume. Stop at an unresolved
+choice. Free outputs remain optional. Selection is not paid consent, approval,
+email dispatch or deletion permission; existing gates still apply. This is an
+assistant interaction contract, not a new CLI choice wizard.
+Use `workflow-plan --exam /private/exam.yaml --json` to inspect current gates,
+explicit choices and unresolved questions without writes or AWS sessions.
+Its next-command entries expose `missing_flags`; complete them from existing
+stage configuration/help, never treat an incomplete command as runnable.
+After the actual user decision, `record-choice --exam /private/exam.yaml
+--option OPTION --selection VALUE --reason "Explicit user decision"
+--confirm-choice` saves only decision/history and refreshes the private index.
+Choices stay separate from cost consent and approval.
+
+## Persistent index checkpoint
+
+Maintain the [teacher index](../SKILL.md#teacher-output-index) as a persistent
+workflow ledger, not a fresh free-flow plan on every invocation.
+Read the existing index before choosing the next step, then verify its summary
+against actual inputs, completion manifests and current hash-bound approvals.
+Keep the fixed sections **Current deliverables**, **Workflow ledger**,
+**Decisions and next step**, and **Run history and costs** and the stage order
+specified in the skill. Keep skipped/blocked branches visible, especially
+embeddings and infographics; selection is separate from completion and approval.
+
+Preserve explicit choices and the agreed flow across resumes. Change the agreed
+plan only after an explicit user decision and record its reason/history.
+Stale evidence changes readiness, not the user's selection. Missing history
+means an undecided choice, not permission to infer one from an output file.
+After each stage, decision or failure, record the blocking gate, next supported
+command/human action and verified artifact links before presenting the outcome.
+The index is guidance, never paid consent or human approval.
+Use `build-index --exam /private/exam.yaml` (matching `--run CHILD` when needed).
+It preserves user content outside the managed section and archives earlier
+managed guidance rather than erasing warnings. Unmanaged/ambiguous indexes are
+refused. These helpers add no automatic execution or new approval schema.
+
+## Supported stage flow
+
+1. **Orient:** read the existing index first, then inspect configurations,
+   artifacts and current hash-bound approvals; resume the agreed flow,
+   reuse valid known settings and ask only unresolved decisions.
    Offline preparation needs no AWS credentials. Use exact model IDs and
    `amazon_bedrock.region`, optional config `profile`/`AWS_PROFILE`, and AWS role/
    Identity Center credentials. Never write keys into YAML or command history.
@@ -33,13 +101,19 @@ Models never grant approvals.
    DOCX/XLSX/manifest; human accuracy/source review is mandatory.
    Verification cannot approve a rubric.
 4. **Regions:** render pages offline, optionally preview/consent to Strands layout
-   proposals, then manually inspect every box/page, save and approve.
+   proposals, then start `handwriting-grader review-regions --exam /private/exam.yaml`.
+   Verify the local server responds and provide its complete private localhost
+   URL with fragment token. Keep it running for interactive box editing; the
+   teacher checks every page/box, clicks **Save and mark reviewed** on each page,
+   then **Approve all regions**. Static previews or chat confirmation are not
+   substitutes. Verify current approval and stop the server after review.
 5. **Grading:** preview `grade --exam /private/exam.yaml --model-config
    /private/config.yaml --region us-east-1` (`--orchestrator strands` is the only
    supported selector). `workflow-grade` preserves the same gates.
    The endpoint is derived; normal use needs no endpoint/API-version flags.
-   Require current manual exact-model pricing evidence and separate data/cost
-   consent before `--confirm-cost`.
+   Retrieve and review current exact-model pricing through the official AWS
+   Price List API first; follow [pricing](pricing.md). Do not ask the user to
+   look up public prices. Require separate data/cost consent before `--confirm-cost`.
 6. **ALL metadata before any answers:** approved regions → extract every script's
    ID/CLASS/NAME metadata → require complete, nonempty, unique IDs and exact
    **PRESENT-roster coverage** → only then process answers. Preserve leading zeroes;
@@ -68,24 +142,58 @@ Models never grant approvals.
    results are immutable and review/config/cache bound.
    `review-grading --confirm-cost` enables lazy optional paid embedding tools;
    opening the editor does not call AWS.
+   Before starting review, ask whether to use no grouping, free word matching,
+   or paid meaning-based grouping. Do not silently choose lexical or hide Titan
+   embeddings. Start and verify the CLI editor yourself. For saved embeddings,
+   select their existing model configuration when starting the editor, without
+   enabling lazy paid tools unless separately authorized.
 9. **Post-approval options:** proactively offer offline reports/statistics/export;
    separately consented `ai-analysis`, teacher review/approval and offline
    `advanced-report` DOCX/PPTX; optional email preview/review/approval and separate
    dispatch. Optional `advanced-report --infographics --image-model-config
    /private/image.config.yaml --report-name reports-illustrated` previews offline
    without consent/writes; a separately consented `--confirm-cost` repeat uses
-   exact Stability Core in us-west-2, reviewed per-image pricing and rechecked
+   explicitly selected ACTIVE US Control Sketch or legacy Core in us-west-2,
+   reviewed per-image pricing and rechecked
    source/configuration approvals. Aggregate/question analysis only, no student
    IDs/names/raw answers. Review generated images and use a unique report name;
    precise text/infographic correctness is not guaranteed. Standard Word/PPT
    reports need no model configuration.
+   Ask for an explicit selection/skip, including visual infographics, before
+   generating optional outputs. AI analysis or standard Word/PPT does not imply
+   infographic consent.    After analysis approval, ask text-only versus visual output if unresolved;
+   otherwise reuse the existing explicit choice without asking it again.
+   Illustrated PPTs have one full-slide 16:9 infographic per section and no
+   duplicate description slides. The model supplies text-free decoration;
+   the CLI adds large teaching diagrams locally. A required source-bound content
+   plan supplies a specific misconception, correct concept and teaching action
+   for every section; score-only bars are not instructional infographics.
+   Require a concept-appropriate visual layout with icons, short labels and
+   meaningful arrows/branches/comparisons. Do not replace a score bar with three
+   paragraph boxes and call it an infographic. Full explanations stay in notes.
+   Use `--infographic-content /private/teaching-content.yaml`. Local selections
+   remain drafts requiring teacher review. Never turn overlapping example-sample
+   counts in qualitative feedback into cohort facts. Preserve the raw
+   AI images separately and label `slide-*.png` as local composites. Detailed
+   analysis stays in Word and speaker notes. Check readability at presentation
+   size, not only PNG validity. For an offline layout repair, use
+   `advanced-report --exam /private/exam.yaml --reuse-infographics
+   /private/output/ai-analysis/OLD_REPORT --infographic-content
+   /private/teaching-content.yaml --report-name reports-teaching`;
+   it rechecks current approval and original hashes without any model calls.
 10. **Retention:** offer exact cleanup preview; preserve history and verified
     backups. Never delete without explicit authorization. Refresh the private
     teacher HTML index after each stage, failure and confirmed cleanup.
 
-Image support is adapter-specific: only `stability.stable-image-core-v1:1`,
+Image support is adapter-specific: ACTIVE `us.stability.stable-image-control-sketch-v1:0`
+uses us-east-1 entry and reviewed US destinations; legacy Core uses us-west-2.
+Control Sketch references are deterministic local aggregate charts, not model output.
+The live profile, ACTIVE lifecycle and access are checked before each request.
+Core may be blocked after 30 days without usage; AVAILABLE metadata does not
+prove eligibility, and the error must not be retried.
+Both produce
 one PNG, fixed 3:2 aspect ratio, standard pricing quality, 1..100 requests.
-No editing/reference images, arbitrary image models or direct fallback.
+No arbitrary editing/uploaded reference images, other image models or direct fallback.
 Optional Web Answer needs a pre-existing IAM-authenticated AgentCore Gateway
 WebAnswer target, not Browser or third-party search, with SigV4, matching region
 and current reviewed per-request pricing. Only us-east-1 entry region is currently

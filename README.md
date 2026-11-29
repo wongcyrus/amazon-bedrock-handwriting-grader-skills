@@ -65,6 +65,7 @@ The standard setup pins these targets; no automatic model or region fallback:
 | Optional embeddings | `amazon.titan-embed-text-v2:0` | `us-east-1` |
 | Optional cited rubric checks | AgentCore `TARGET___WebAnswer` | `us-east-1` Gateway |
 | Optional image generation | `stability.stable-image-core-v1:1` | `us-west-2` only |
+| Optional ACTIVE image generation | `us.stability.stable-image-control-sketch-v1:0` | `us-east-1` entry; reviewed US destinations |
 
 Web Answer uses managed geographic cross-region processing, not a promise of
 single-region execution. Stability images require the separate
@@ -101,6 +102,10 @@ pricing_sources: {}  # Required provenance; this example cannot authorize AI use
 The adapters retain `qwen.qwen3-vl-235b-a22b` and **text-only** `zai.glm-5`
 for explicitly reviewed advanced overrides, not automatic selection or fallback.
 The standard configuration stays pinned to Kimi.
+An explicit **Kimi K3.1 Pro - Highspeed layout comparison** is also supported,
+US-only through `us.moonshotai.kimi-k3.1`; it is not a general grading override
+or a new default. Use a separate run and follow the
+[routing, implicit-cache pricing and review requirements](.github/skills/handwriting-grading/references/configuration.md#us-only-kimi-k31-layout-comparison).
 Native structured output differs by model: Qwen VL lacks Amazon Bedrock strict
 JSON support. Parsed outputs still require local schema/range validation; no model
 choice guarantees correct handwriting interpretation.
@@ -117,14 +122,38 @@ Review institution-specific region, retention and data-transfer policy.
 `discover-bedrock --region us-east-1 [--profile existing]` use the Amazon Bedrock
 **control plane**; config generation refuses overwrite.
 it is not inference, a quota test, a handwriting benchmark or price verification.
-There is no deployment-alias discovery or automated retail-pricing lookup.
+There is no deployment-alias discovery or automatic pricing approval.
+`lookup-prices --model-config PRIVATE_YAML --output NEW_PRIVATE_DIR` retrieves
+SDK-backed public pricing evidence for review. Exact established Kimi K2.5
+mapping is supported; other mappings/missing dimensions remain UNPRICED.
 
-### Required manual pricing and consent
+### Reusable agent workflow helpers
 
-Before any paid stage, review current rates at the
-[Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/).
+`workflow-plan --exam EXAM_YAML --json` inspects gates/choices offline;
+`capabilities --json` describes the actual CLI instead of a second command list.
+After an explicit decision, use `record-choice --exam EXAM_YAML --option OPTION
+--selection VALUE --reason "User decision" --confirm-choice`. `build-index
+--exam EXAM_YAML` preserves the managed teacher index, stage order and history.
+`prepare-infographic-content --exam EXAM_YAML --output NEW_PRIVATE_YAML` creates
+an incomplete approval-bound scaffold, not generated teaching content.
+These helpers do not grant approval, paid consent or automatic execution.
+
+The repository's Copilot tool hook is opt-in: `HANDWRITING_SKILL_MODE=run` with
+`HANDWRITING_SKILL_WRITE_ROOTS` as a JSON array of private directories. It blocks
+replacement scripts/runtime edits and checks documented CLI arguments. It is
+not a sandbox; hook timeout/disable behavior still applies. See the skill's
+[execution guard](.github/skills/handwriting-grading/SKILL.md#optional-agent-execution-guard).
+
+### Required reviewed pricing and consent
+
+Before any paid stage, the assistant retrieves current rates from the official
+AWS Price List API and reviews the exact model, region, runtime, tier and units.
+The teacher is not asked to research public rates.
 Private generative `pricing` is keyed by exact model ID with `input`, `cached`, `output`
-in USD per million tokens. Each `pricing_sources` entry must include the same
+in USD per million tokens. This adapter explicitly disables native prompt caching:
+with `prompt_caching: disabled` in same-model provenance, omit `cached` and provide
+only `input` and `output`. Local response caching is separate; unexpected reported
+cache usage without a rate stays UNPRICED/null. Each `pricing_sources` entry must include the same
 exact `model`, `verification: manual`, a timezone-bearing `verified_at` from
 **today in UTC**, `bedrock_endpoint`, `region`, `currency: USD`,
 `unit: USD per million tokens` and the official pricing source URL.
@@ -197,12 +226,12 @@ Keep local bearer-token review URLs private.
 | Layout suggestions, rubric extraction, student metadata, grading, moderation, analytics and feedback | Generative text/image calls through Strands `BedrockModel`, with local validation and human gates |
 | Lexical answer grouping, reports, statistics, answer sheets, cleanup/export tools | Local/offline; existing gates remain |
 | Embeddings / paid semantic grouping | Optional exact Titan V2 `InvokeModel` inside deterministic bounded Strands tool execution; offline lexical default |
-| Image generation / report infographics | Explicit opt-in LEGACY Stability Core in us-west-2 through bounded Strands tools; scheduled EOL 2027-05-09T08:00Z; ordinary DOCX/PPTX stays offline |
+| Image generation / report infographics | Explicit opt-in ACTIVE US Control Sketch with local aggregate-chart references, or LEGACY Core in us-west-2, through bounded Strands tools; ordinary DOCX/PPTX stays offline |
 | Cited rubric fact-checking | Optional managed AgentCore Web Answer through actual Strands `MCPClient`; human accuracy/source review mandatory |
 | Optional email | Separate reviewed preview, approval and dispatch consent |
 
 No direct SDK fallback, external image tool or original notebook may bypass an
-adapter boundary. Image editing/reference images and arbitrary image models
+adapter boundary. Arbitrary image editing/uploaded references and other image models
 are not supported.
 
 ### Optional embeddings, cited fact-checking and images
@@ -250,20 +279,26 @@ request-price estimates, which are not invoices. Never guess rates.
 Optional `advanced-report --infographics --image-model-config
 /private/image.config.yaml --report-name reports-illustrated` previews offline
 without writes or consent; a paid repeat requires `--confirm-cost`.
-Only `stability.stable-image-core-v1:1` in us-west-2 is supported through
+Explicitly select ACTIVE `us.stability.stable-image-control-sketch-v1:0` with
+us-east-1 entry and reviewed US destinations, or legacy Core in us-west-2, through
 boto3 `InvokeModel` inside bounded Strands `@tool.stream` execution.
 **Lifecycle warning:** Core has been **LEGACY since 2026-11-09**, with scheduled
 **EOL 2027-05-09T08:00Z**. It is explicit opt-in, never a core-grader default or
 a recommendation for a new active model. Existing access may be required.
 Read-only checks confirmed TEXT-to-IMAGE and existing authorization, entitlement,
 region and agreement availability for the setup account only; they do not
-promise access for another account. No image inference or subscription was made.
+prove legacy eligibility: AWS blocks accounts without Core usage in the preceding
+30 days. Do not retry that ResourceNotFoundException.
 Review the preview's LEGACY warning and recheck lifecycle/access before use;
 do not assume availability through or beyond EOL. No alternative third-party
 generative provider was verified, and there is no provider fallback.
 Use `models.analytics_image` and `image_options: {max_requests: 100}` (1..100),
 one PNG per request, fixed 3:2 aspect ratio and standard pricing quality.
-Only aggregate/question analysis leaves the machine, never IDs/names/raw answers.
+Only aggregate/question statistics leave the machine, never IDs/names/raw answers.
+Control Sketch also sends a locally rendered 960x640 aggregate-score chart,
+hashed in the consent preview and retained separately as a local artifact, not
+model output. Its live US profile, ACTIVE lifecycle and access are checked
+before every request; arbitrary uploaded references are unsupported.
 Recheck source/configuration approvals and choose a unique report name.
 Review every generated image: precise text/infographic correctness is not
 guaranteed. Per-image reviewed rates/provenance are required; failed attempts

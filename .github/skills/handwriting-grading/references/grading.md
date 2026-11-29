@@ -41,7 +41,9 @@
      --mode batch --concurrency 3
    ```
    Explain data sent, exact model IDs and estimated requests/cost; add `--confirm-cost`
-   only after consent and current manual pricing verification. Unknown historical
+   only after consent and current pricing verification. Retrieve and review
+   official prices yourself using the API-first [pricing procedure](pricing.md);
+   ask the teacher for data/cost consent, not pricing research. Unknown historical
    costs are UNPRICED/null; missing current evidence blocks paid requests.
 
    `grade --orchestrator strands` and `workflow-grade` preserve deterministic
@@ -132,8 +134,14 @@
    separately cost-consented, and preserves manual review history.
 
 3b. **Optional grouping before review**:
-    `cluster-answers --exam /private/exam.yaml [--threshold 0.82]` and `review-grading`
-    default to cached/local lexical grouping with no eager paid network calls.
+    **Ask first:** no grouping, free word-overlap grouping, or paid meaning-based
+    grouping (embeddings). Explain that this helps human review but does not
+    change or approve marks. A default is not the user's choice; do not wait
+    for the teacher to know or request embeddings.
+    `review-grading` provides local word-overlap grouping with no eager paid
+    network calls. `cluster-answers --exam /private/exam.yaml [--threshold 0.82]`
+    without embedding flags only reports that editor grouping is available;
+    it does not generate a separate lexical grouping artifact.
     Optional exact `amazon.titan-embed-text-v2:0` embeddings use boto3 `InvokeModel`
     inside actual deterministic bounded Strands tool execution, not Converse,
     an autonomous agent or a direct fallback.
@@ -149,8 +157,16 @@
     Embedding caches contain sensitive student data and need explicit retention
     decisions. Inputs are bounded to 8192 UTF-8 bytes with no tokenizer/truncation;
     request bounds/dimensions and input-only reviewed pricing are mandatory.
-4. Ask the teacher to run `review-grading --exam /path/to/exam.yaml` and open
-   the full printed local URL. The score editor presents a one-page blind
+4. **Start `review-grading --exam /path/to/exam.yaml` yourself**, verify the
+   interactive editor responds, and give the teacher the full private local
+   URL including its fragment token. Keep it running for review and stop it
+   after verifying current human approval or cancellation. Do not substitute
+   a static preview or instruct the teacher to launch it as the default.
+   If precomputed embeddings were selected, start with their existing
+   `--model-config /private/embedding.config.yaml` so saved groups load;
+   omit `--confirm-cost` unless lazy paid tools were separately authorized.
+   For no grouping, use the editor's ungrouped view.
+   The score editor presents a one-page blind
    marksheet per question (hiding student IDs during question review), groups
    similar answers together under similarity banners with a dedicated `📌 Grouped`
    toggle button, lets the teacher sort by clicking table headers (`Answer`, `Script`,
@@ -232,11 +248,17 @@
    Exit status 1 means discrepancies or an input error; status 0 does not
    mean the teacher has reviewed or approved the work.
 5. After explicit approval in the editor or via `approve-grading --exam
-   /path/to/exam.yaml --confirm-reviewed`, run `report --exam /path/to/exam.yaml`. Inspect the
+   /path/to/exam.yaml --confirm-reviewed`, explain the optional outputs and ask
+   the teacher to select or skip marked reports, statistics, AI feedback,
+   Word/PPT, visual infographics, Moodle export, email and retention.
+   The teacher may not know these features exist; do not list only command
+   names or interpret "next step" as a selection. Infographics must be offered
+   here even if their analysis-approval prerequisite is still pending.
+   If marked reports were selected, run `report --exam /path/to/exam.yaml`. Inspect the
    workbooks and scored PDFs before sharing. The score workbook maps reviewed
    students to numbered PDFs; samples use ranked score strata. `Answers` and
    `Reasoning` use reviewed text; their `Raw` counterparts retain model output.
-6. For offline overall, class and question statistics run `analytics --exam
+6. If offline overall, class and question statistics were selected, run `analytics --exam
    /path/to/exam.yaml`. It requires current approved scores and writes
    `analytics/statistics.xlsx` and question box-plot PNGs from reviewed marks;
    it makes no AI calls. Box plots use 1.5-IQR whiskers and show outliers,
@@ -244,12 +266,15 @@
    the corresponding overall or per-question pass settings were explicitly
    configured. Per-question thresholds and equality behavior must be set
    before approvals; see configuration.md.
-7. Proactively offer optional **AI qualitative analysis** alongside offline reports.
-   Preview `ai-analysis --exam /private/exam.yaml --model-config /private/config.yaml
+7. If optional **AI qualitative analysis** was selected, preview
+   `ai-analysis --exam /private/exam.yaml --model-config /private/config.yaml
    --region us-east-1`. It sends student
    answers and costs money; add `--confirm-cost` only after consent. Review and
    correct every row in `ai-analysis/review.xlsx`, mark `reviewed=yes`, then explicitly
    `approve-analysis --exam /private/exam.yaml --confirm-reviewed`.
+   After analysis approval, ask text-only versus visual reports if that choice
+   is unresolved; otherwise reuse the teacher's explicit selection. Standard
+   Word/PPT does not imply image-generation consent.
    `advanced-report --exam /private/exam.yaml` generates an offline text-only
    teacher DOCX and editable 16:9 class PPTX from approved analysis.
    Preserve an existing report with a fresh `--report-name reports-revised`;
@@ -257,15 +282,22 @@
    Optional `--infographics --image-model-config /private/image.config.yaml
    --report-name reports-illustrated` previews offline without consent or writes;
    the paid repeat requires `--confirm-cost`, source/configuration approval
-   rechecks and a unique report name. Only exact `stability.stable-image-core-v1:1`
-   in us-west-2 is supported through boto3 `InvokeModel` inside actual bounded
+   rechecks and a unique report name. Explicitly select ACTIVE
+   `us.stability.stable-image-control-sketch-v1:0` with us-east-1 entry and reviewed
+   US routing, or legacy Core in us-west-2. Both use boto3 `InvokeModel` inside actual bounded
    Strands `@tool.stream` execution. Request budget is integer 1..100; one PNG,
-   text-to-image only, fixed 3:2 aspect ratio, standard pricing quality.
+   3:2 aggregate-chart references for Control Sketch, or fixed 3:2 text-to-image
+   for Core, standard pricing quality.
    Reviewed per-image pricing/provenance is mandatory. Send aggregate/question
-   analysis only, no student IDs/names/raw answers. No editing/reference images,
+   analysis only, no student IDs/names/raw answers. Control Sketch references
+   are locally rendered charts, hashed in the preview and labelled not model output.
+   No arbitrary editing/uploaded reference images,
    arbitrary image models or direct SDK/external image-skill fallback.
    Review images/documents/scores before sharing: precise text/infographic
    correctness is not guaranteed. Failed/unpriced attempts may charge.
+   Core can be blocked after 30 days without account usage; AVAILABLE metadata
+   is not eligibility. Do not retry or silently switch backends. Preserve the
+   private `failure.json`, incomplete manifest and cost journals on failure.
 
 For an approved parent needing one-question regrading, read
 `regrading.md`. Child-specific review, reports and later stages use `--run`

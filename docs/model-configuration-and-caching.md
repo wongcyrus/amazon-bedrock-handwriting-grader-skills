@@ -17,7 +17,8 @@ The standard deployment pins all core stages to `moonshotai.kimi-k2.5` in
 `us-east-1`, optional embeddings to `amazon.titan-embed-text-v2:0` there, and
 rubric checks to an explicit `TARGET___WebAnswer` Gateway in `us-east-1`.
 Web Answer still performs managed geographic cross-region processing.
-Only optional Stability Core images use `us-west-2`, via the separate
+Core images use `us-west-2`; ACTIVE US Control Sketch uses a separate us-east-1
+image configuration with reviewed US destinations. Use the separate
 [image template](../image-model-config.yaml.template). Core is not available in
 `us-east-1`; never change the main region or silently reroute a failed request
 to enable it. Core is LEGACY, with scheduled retirement on May 9, 2027.
@@ -95,9 +96,10 @@ permission to transfer student work. Control-plane availability/entitlement for
 Kimi K2.5 in the setup account was checked; no inference was tested.
 Do not infer another account's authorization from that observation.
 
-There is no automated provider retail-price fetch workflow. Populate private
-`pricing` and `pricing_sources` manually from the
-[official pricing page](https://aws.amazon.com/bedrock/pricing/) after review.
+The assistant queries the official AWS Price List API first, reviews exact
+model/region/runtime/tier/unit dimensions and preserves the response privately;
+the teacher is not asked to research public prices. There is no integrated
+catalog importer. Populate private `pricing` and `pricing_sources` after review.
 See the [exact evidence contract](../.github/skills/handwriting-grading/references/pricing.md).
 Rates are keyed by exact model ID and need current region/endpoint-matching,
 timezone-bearing verification from today in UTC. Never fabricate a rate or
@@ -105,6 +107,34 @@ timestamp. Missing, stale, incomplete or mismatched evidence blocks paid calls.
 Unused unsupported optional stages do not authorize any other operation.
 Offline usage reports retain UNPRICED/null for unknown historical cost.
 Price verification and control-plane discovery never grant inference consent.
+
+Except for the implicit-cache model below, the bounded generative adapter disables native prompt caching and
+does not accept cache-point input. With `prompt_caching: disabled` in same-model
+`pricing_sources`, provide only reviewed `input` and `output` rates and omit
+`cached`; the verifier requires the operation to explicitly disable caching too.
+Without that provenance declaration all three rates remain required. This is
+independent of the application's local response cache. Do not invent a cache
+rate: unexpected reported cache usage without a rate stays UNPRICED/null.
+
+### Optional US-only Kimi K3.1 layout comparison
+
+Kimi K3.1 Pro - Highspeed is explicitly supported only for annotation/layout,
+using exact `us.moonshotai.kimi-k3.1` with `us-east-1` entry and reviewed
+`us-east-1`, `us-east-2`, `us-west-2` destinations. Existing Kimi K2.5 defaults
+remain unchanged. Follow the [complete configuration and limits](../.github/skills/handwriting-grading/references/configuration.md#us-only-kimi-k31-layout-comparison)
+and [profile-bound implicit-cache evidence](../.github/skills/handwriting-grading/references/pricing.md#kimi-k31-us-only-layout-pricing).
+Create a separate run; do not copy approvals. Global/India/base-model invocation,
+K3 substitution and automatic fallback are unsupported.
+
+This model caches implicitly even though explicit Strands cache controls are
+disabled. All four `input`, `cached`, `output`, `cache_write` prices are required.
+Missing read/write usage remains UNPRICED. Every call rechecks the live profile
+before real Strands image-first single-turn Converse. Default max reasoning
+applies; application caps are 8192 output tokens and 3 MB per image, not claims
+about model maximums. Teacher region review in the running editor is mandatory;
+offline tests do not establish accuracy or paid service success.
+K3.1 Converse rejects temperature: its layout requests omit the usual zero
+setting, while explicit caller temperature settings fail before AWS invocation.
 
 ## Response cache
 
@@ -219,30 +249,42 @@ remains separate.
 
 Ordinary `advanced-report` Word/PPT reports remain **offline**, requiring no model
 configuration. Image generation is **explicit opt-in**, never a core-grader
-default or a recommendation for a new active model, and is restricted to this adapter:
+default. For new image use, prefer the explicitly selected ACTIVE backend:
 
 ```yaml
 amazon_bedrock:
-  region: us-west-2
+  region: us-east-1
   # profile: institution-role
+  inference_profile:
+    id: us.stability.stable-image-control-sketch-v1:0
+    destination_regions: [us-east-1, us-east-2, us-west-2]
 models:
-  analytics_image: stability.stable-image-core-v1:1
+  analytics_image: us.stability.stable-image-control-sketch-v1:0
 image_options:
   max_requests: 100
 ```
 
-Only exact `stability.stable-image-core-v1:1`, initially **us-west-2 only**, is
-supported. **Core is LEGACY since 2026-11-09, with scheduled EOL
+This uses locally rendered 960x640 aggregate-score chart references, never
+student scans or arbitrary uploads. Reference hashes bind the consent revision
+and are preserved separately from genuine model images. The exact ACTIVE US
+profile, lifecycle and access are checked before every request.
+
+Legacy `stability.stable-image-core-v1:1` remains **us-west-2 only**, using a
+separate explicit configuration with no inference profile.
+**Core is LEGACY since 2026-11-09, with scheduled EOL
 2027-05-09T08:00Z**. Existing access may be required. Read-only control-plane checks
 confirmed TEXT-to-IMAGE and the setup account's existing `AUTHORIZED` status,
 entitlement/region/agreement `AVAILABLE`; this is not an access promise for other
-accounts. No image inference or subscription was made. Review the CLI preview's
+accounts. AWS blocks Core accounts without usage in the preceding 30 days, even
+when metadata says AVAILABLE. Do not retry that ResourceNotFoundException.
+Review the CLI preview's
 LEGACY warning and recheck current lifecycle/access before paid use; do not assume
 availability through or beyond EOL.
 
 The verified native Stability text-to-image alternatives (Ultra and SD3.5) were
 also LEGACY in us-west-2. Active Stability editing/control services are not
-drop-in text-to-image replacements. No alternative third-party generative provider
+drop-in text-to-image replacements; Control Sketch is implemented with its own
+reference-image schema and profile validation. No alternative third-party generative provider
 was verified; do not expand providers or add a fallback.
 
 boto3 `InvokeModel` executes inside actual deterministic bounded
@@ -250,7 +292,7 @@ Strands `@tool.stream` execution, not `BedrockModel`, an autonomous agent or a
 direct fallback. `image_options.max_requests` is an integer 1..100.
 The adapter supports text-to-image, one PNG per request, fixed `aspect_ratio:
 3:2`, and `standard` quality for pricing identity. It does not expose a general
-quality selector, editing/reference images or all Bedrock image models.
+quality selector, arbitrary editing/uploaded references or all Bedrock image models.
 See the [official Stable Image Core request/response](https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-diffusion-stable-image-core-text-image-request-response.html).
 
 Require actual manually reviewed `pricing` under literal exact-model key
@@ -261,6 +303,15 @@ canonical `bedrock_endpoint: https://bedrock-runtime.us-west-2.amazonaws.com`,
 `region: us-west-2`, `kind: image`, `size: '3:2'`, `quality: standard`,
 `currency: USD`, `unit: USD per image`, and
 `source: https://aws.amazon.com/bedrock/pricing/`. No guessed rates.
+For Control Sketch use its exact profile key, us-east-1 endpoint/region,
+`deployment_type: us-geographic` and the base-model/profile/destination/runtime/
+standard-tier/model-card evidence documented in the
+[skill configuration](../.github/skills/handwriting-grading/references/configuration.md#separate-image-generation-resource).
+Review prices API-first, then the exact model's official agreement-offer rate
+card when Price List catalogs omit it. Looking up offers does not accept them.
+The CLI does not accept agreements or subscribe; review terms and required
+access separately. Private failure diagnostics and partial manifests are preserved;
+failed attempts remain UNPRICED and do not count as generated images.
 
 ```sh
 # Offline preview/preflight: no consent, network or output writes.

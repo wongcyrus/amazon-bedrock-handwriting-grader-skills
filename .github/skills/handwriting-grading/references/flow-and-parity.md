@@ -7,7 +7,22 @@ bundled or imported. Keep the originals unchanged.
 
 ## Decisions and prerequisites
 
-Inspect known configurations/current approvals before asking for decisions:
+Inspect known configurations/current approvals and the existing CLI/helpers
+before planning a stage. Reuse the implementation; running/testing this skill
+does not authorize rewriting it. Missing capabilities must be disclosed, not
+recreated in an inference script. Instruction changes and runtime repairs are
+separate scopes; the latter need explicit bounded authorization.
+
+Assume the teacher does not know optional features exist. Present an upfront
+plain-language roadmap, then ask explicit select/skip choices at preparation,
+grouping before score review, outputs after score approval and visual-report
+selection after analysis approval. Explain **meaning-based grouping (embeddings)**
+and **visual infographics** proactively, not only after the teacher asks.
+Record `undecided`, `selected`, `skipped`, or `not applicable` in existing private
+session/index guidance. Defaults and silence are not decisions; selection is
+not paid consent or human approval. Reuse valid explicit decisions on resume.
+
+Settle the following prerequisites without re-asking known valid decisions:
 
 1. Exam name, roster XLSX/sheet with complete ID/NAME/CLASS, leading zeroes and
    private separate output location; optional complete reviewed attendance.
@@ -16,7 +31,9 @@ Inspect known configurations/current approvals before asking for decisions:
 3. Rubric DOCX extraction or structured XLSX import, labels and maximum marks.
 4. Explicit overall/per-question pass thresholds and equality policies if wanted.
 5. Only when needed: answer-sheet DOCX, model configuration/AWS region/role profile,
-   manual pricing, or email recipients/settings. No credentials in YAML/history.
+   or email recipients/settings. Retrieve public pricing yourself using the
+   official AWS Price List API first; do not ask the user to research rates.
+   See [pricing](pricing.md). No credentials in YAML/history.
 
 Use Python 3.11+, local `pypdfium2`, optional LibreOffice for DOCX conversion.
 Relative paths resolve from exam YAML. There is no AWS infrastructure deployment.
@@ -49,12 +66,13 @@ It is a guide, not proof of completion or approval.
 | Grading/moderation | Preview/consent to `grade`; draft results/checkpoints, manifest/review workbook only after valid completion |
 | Recovery | Preview/consent separately to supported resume/retry/batch recovery; preserve manual edits/checkpoints and recheck identity invariant |
 | Isolated regrade | Approved parent plus approved proposals, child `regrade`, fresh all-row child review; select downstream `--run CHILD` |
+| Optional grouping choice | Ask no grouping, free word matching in `review-grading`, or paid meaning-based embeddings via revision-bound `cluster-answers`; no automatic selection |
 | Teacher score review | Compare every identity/image/answer/reason/mark; failed/flagged/corrected answers need manual marks |
 | `check-grading-review` | Private read-only discrepancy diagnostics; exit zero is not approval |
 | `approve-grading` | Explicit full human review, exact coverage/range checks and separate hash-bound record |
-| `report` / `analytics` | Offline scorebooks/PDFs/samples/statistics/charts from current approved scores |
-| `ai-analysis` | Separately paid Strands feedback; inspect/correct every row, then `approve-analysis` |
-| `advanced-report` | Standard teacher DOCX/class PPTX offline without model config; optional exact Stability Core illustrations require separate preview/consent and human review |
+| Optional `report` / `analytics` | Ask select/skip; offline scorebooks/PDFs/samples/statistics/charts from current approved scores |
+| Optional `ai-analysis` | Ask select/skip; separately paid Strands feedback; inspect/correct every row, then `approve-analysis` |
+| Optional `advanced-report` / infographics | Offer visual output at score approval; after analysis approval apply the text-only/visual choice; existing CLI provides offline Word/PPT, separately consented image generation or hash-verified offline image reuse |
 | Distribution | Exact preview/recipient/attachment review → `approve-email` → separate `send-email --confirm-send` |
 | Cleanup | Exact preview/backup and separate `--confirm-delete`; retain approval-bound evidence by default |
 
@@ -98,10 +116,11 @@ Cache hits never grant consent, freshness or review.
 | Historical area | Amazon Bedrock/Strands status |
 |---|---|
 | Layout/rubric/metadata/grading | Supported generative text/image calls, local validation and human approvals |
+| Standalone OCR review / answer cross-check / paid diagnostics | No documented standalone CLI; `grade` includes OCR, K3.1 is layout-only; disclose the gap rather than create a new stage |
 | Moderation/analytics/feedback | Supported generative text; diagrams still require image review |
 | Native strict JSON | Model-dependent: Kimi K2.5 supports it; Qwen VL does not; local schema validation always required |
 | Embeddings / semantic grouping | Optional exact Titan V2 via bounded Strands tool; offline lexical default, preview revision and separate cost consent |
-| Image generation/infographics | Optional exact Stability Core in us-west-2 through bounded Strands tool; one PNG, fixed 3:2, standard pricing quality, aggregate/question analysis only; editing/reference images unsupported |
+| Image generation/infographics | Bounded Strands tool; ACTIVE US Control Sketch with hashed local aggregate-chart references, or legacy Core text-to-image in us-west-2; one PNG, 3:2, standard pricing quality; arbitrary uploaded references/editing unsupported |
 | Cited fact-checking | Native AgentCore Web Answer through Strands MCP; one call/question without extra application synthesis model, network-free preview, separate consent, all citations and mandatory human review; cannot approve |
 | Reports/statistics/answer sheets/exports | Offline workflows retained, without identical historical formatting |
 | Email | Separate reviewed preview/approval/dispatch; SMTP acceptance is not delivery |
@@ -112,6 +131,23 @@ bounded execution, current reviewed pricing and separate data/cost consent.
 No new paid or infrastructure resources are authorized.
 Web Answer currently enters through us-east-1 and uses geographic cross-region
 processing within the supported geography, not a strictly in-region guarantee.
+
+## Session-tested interaction failures to prevent
+
+These are reusable operating rules, not student data or an approval record.
+
+| Failure | Required behavior |
+|---|---|
+| Ignoring implemented commands and rebuilding the flow | Inspect CLI help and existing helpers first; use the supported command, not a replacement script |
+| Treating "fix the skill" as engine-rewrite permission | Correct guidance; obtain separate bounded authorization for a necessary runtime repair |
+| Hiding embeddings or infographics behind defaults | Explain the benefit/cost in plain language and ask explicit select/skip at the correct checkpoint |
+| Substituting static previews or telling the teacher to launch review | Start/verify the existing interactive CLI editor, retain it for review, verify approval and stop it |
+| Asking the teacher to research public prices | Assistant-owned official API-first exact-model pricing; separate consent before each paid stage/recovery |
+| Confusing assistant drafts with genuine model output | Preserve originals/hashes/metadata and label corrected rubrics or local graphics honestly |
+| Calling a technically valid but unreadable/text-only picture an infographic | Review usefulness, visual relationships and full-slide readability, not only PNG/Office validity |
+| Turning duplicate example-sample counts into cohort facts | Use approved-score analytics for counts; preserve uncertainty in qualitative diagnoses |
+| Treating an accepted file launcher as visible opening | Identify the requested current artifact, give an absolute path/file URL and describe only what was verified |
+| Inferring review or approval from "next step", files or tests | Require actual hash-bound human review; modifying review flags needs explicit authorization, not inference |
 
 ## Operational limits and evidence
 
