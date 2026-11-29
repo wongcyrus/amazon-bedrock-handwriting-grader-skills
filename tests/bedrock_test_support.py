@@ -15,6 +15,12 @@ from PIL import Image
 
 from handwriting_grader.pricing import PRICING_SOURCE, AGENTCORE_PRICING_SOURCE, configured_models
 from handwriting_grader.discovery import EMBEDDING_MODEL, IMAGE_MODEL
+from handwriting_grader.profiles import (
+    KIMI_BASE_MODEL, KIMI_DESTINATIONS, KIMI_MODEL_CARD, KIMI_PROFILE, reviewed_routing,
+)
+from handwriting_grader.image_profiles import (
+    IMAGE_MODELS, SKETCH_MODEL, SKETCH_BASE_MODEL, SKETCH_DESTINATIONS, SKETCH_MODEL_CARD,
+)
 
 
 ENDPOINT = "https://bedrock-runtime.us-east-1.amazonaws.com"
@@ -31,7 +37,7 @@ def manual_test_prices(config=None, endpoint=ENDPOINT, *, web_answer=False):
     config["pricing_lookup"] = {"region": region, "deployment_type": "in-region"}
     for model in configured_models(config):
         row = config.setdefault("pricing", {}).setdefault(model, {})
-        components = ((("image", 0.123),) if model == IMAGE_MODEL else
+        components = ((("image", 0.123),) if model in IMAGE_MODELS else
                       (("input", 2),) if model == EMBEDDING_MODEL else
                       (("input", 2), ("cached", 0.1), ("output", 8)))
         for key, value in components:
@@ -42,9 +48,15 @@ def manual_test_prices(config=None, endpoint=ENDPOINT, *, web_answer=False):
             "bedrock_endpoint": endpoint, "region": region,
             "currency": "USD", "unit": "USD per million tokens", "source": PRICING_SOURCE,
         }
-        if model == IMAGE_MODEL:
+        if model in IMAGE_MODELS:
             config["pricing_sources"][model].update(
                 kind="image", size="3:2", quality="standard", unit="USD per image")
+        if model == SKETCH_MODEL:
+            config["pricing_lookup"]["deployment_type"] = "us-geographic"
+            config["pricing_sources"][model].update(
+                deployment_type="us-geographic", base_model=SKETCH_BASE_MODEL,
+                inference_profile=SKETCH_MODEL, destination_regions=list(SKETCH_DESTINATIONS),
+                runtime="bedrock-runtime", service_tier="standard", model_card=SKETCH_MODEL_CARD)
     if web_answer:
         target = config["agentcore_web_answer"]
         config["web_answer_pricing"] = {"request": 0.001}
@@ -60,6 +72,30 @@ def image_bytes(size=(10, 10), format="PNG"):
     buffer = io.BytesIO()
     Image.new("RGB", size, "white").save(buffer, format=format)
     return buffer.getvalue()
+
+
+def kimi_profile_test_prices():
+    config = manual_test_prices({
+        "amazon_bedrock": {"region": "us-east-1", "inference_profile": reviewed_routing()},
+        "models": {"annotation": KIMI_PROFILE},
+    })
+    config["pricing_lookup"]["deployment_type"] = "us-geographic"
+    config["pricing"][KIMI_PROFILE]["cache_write"] = 2.5
+    config["pricing_sources"][KIMI_PROFILE].update(
+        deployment_type="us-geographic", base_model=KIMI_BASE_MODEL,
+        inference_profile=KIMI_PROFILE, destination_regions=list(KIMI_DESTINATIONS),
+        runtime="bedrock-runtime", service_tier="standard", model_card=KIMI_MODEL_CARD,
+        prompt_caching="implicit", cache_write_ttl="30m",
+    )
+    return config
+
+
+def kimi_profile_response():
+    return {
+        "inferenceProfileId": KIMI_PROFILE, "status": "ACTIVE", "type": "SYSTEM_DEFINED",
+        "models": [{"modelArn": f"arn:aws:bedrock:{region}::foundation-model/{KIMI_BASE_MODEL}"}
+                   for region in KIMI_DESTINATIONS],
+    }
 
 
 def converse_response(text='{"answer":"ok"}', *, stop="end_turn", usage=True, blocks=None):

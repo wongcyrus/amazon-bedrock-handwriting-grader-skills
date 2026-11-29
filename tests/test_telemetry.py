@@ -67,6 +67,37 @@ class TestBedrockTelemetry(unittest.TestCase):
         tracker.record_call("images", "class", "school-grader", None, 1)
         self.assertIsNone(tracker.get_summary()["total_cost_usd"])
 
+    def test_failed_attempt_retains_private_service_details_without_claiming_free_usage(self):
+        from botocore.exceptions import ClientError
+        error = ClientError({
+            "Error": {"Code": "ValidationException", "Message": "Unsupported synthetic option"},
+            "ResponseMetadata": {"RequestId": "synthetic-request-id"},
+        }, "Converse")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tracker = TelemetryTracker(log_dir=root)
+            tracker.rates_table = {"grader": {"input": 2, "output": 8}}
+            tracker.record_failed_call("suggest_regions", "Template page 1", "grader", error, 0.1)
+            failure = json.loads((root / "bedrock_failures.jsonl").read_text())
+            self.assertEqual(failure["error_code"], "ValidationException")
+            self.assertEqual(failure["request_id"], "synthetic-request-id")
+            self.assertIn("Unsupported synthetic option", failure["message"])
+            self.assertIsNone(failure["usage"])
+            self.assertIsNone(failure["cost_usd"])
+            self.assertEqual((root / "bedrock_failures.jsonl").stat().st_mode & 0o777, 0o600)
+            self.assertIsNone(tracker.get_summary()["total_cost_usd"])
+            tracker.write_cost_report(root)
+            self.assertIsNone(json.loads((root / "cost_summary.json").read_text())["total_cost_usd"])
+
+    def test_uncached_rates_price_plain_usage_but_never_price_unexpected_cache_as_free(self):
+        tracker = TelemetryTracker()
+        tracker.rates_table = {"grader": {"input": 2, "output": 8}}
+        plain = tracker.record_call("grading", "Q1", "grader", Usage(100, 20, 120), 1)
+        self.assertTrue(plain.cost_known)
+        cached = tracker.record_call("grading", "Q2", "grader", Usage(100, 20, 120, 10), 1)
+        self.assertFalse(cached.cost_known)
+        self.assertIsNone(tracker.get_summary()["total_cost_usd"])
+
     def test_answer_image_and_model_costs_are_separate_and_failures_are_unpriced(self):
         with tempfile.TemporaryDirectory() as temp:
             tracker = TelemetryTracker(log_dir=Path(temp))

@@ -298,6 +298,102 @@ class RegionWorkflowTests(unittest.TestCase):
         self.assertFalse((self.regions / "ai_suggestions.json").exists())
         self.assertEqual((self.regions / "draft.json").read_bytes(), original)
 
+    def test_kimi31_preview_discloses_routing_and_cache_prices_without_network(self):
+        import io
+        from contextlib import redirect_stdout
+        from tests.bedrock_test_support import kimi_profile_test_prices
+        from handwriting_grader.profiles import KIMI_PROFILE
+
+        config_path = self.root / "exam.yaml"
+        config_path.write_text(yaml.safe_dump(self.config))
+        model_path = self.root / "config.yaml"
+        prices = kimi_profile_test_prices()
+        model_path.write_text(yaml.safe_dump(prices))
+        arguments = ["suggest-regions", "--exam", str(config_path),
+                     "--model-config", str(model_path), "--region", "us-east-1"]
+        output = io.StringIO()
+        with patch("boto3.Session") as session, \
+                patch("handwriting_grader.suggestions.BedrockClient") as client, \
+                redirect_stdout(output):
+            self.assertEqual(main(arguments), 1)
+            self.assertIn(KIMI_PROFILE, output.getvalue())
+            self.assertIn("destinations=us-east-1, us-east-2, us-west-2", output.getvalue())
+            self.assertIn("'cache_write': 2.5", output.getvalue())
+            self.assertIn("8192 output tokens each", output.getvalue())
+            self.assertIn("default max reasoning", output.getvalue())
+            prices["pricing"][KIMI_PROFILE].pop("cache_write")
+            model_path.write_text(yaml.safe_dump(prices))
+            self.assertEqual(main(arguments + ["--confirm-cost"]), 1)
+            session.assert_not_called()
+            client.assert_not_called()
+        self.assertFalse((self.regions / "ai_suggestions.json").exists())
+
+    def test_failed_layout_call_preserves_diagnostics_and_unknown_cost_without_retry(self):
+        from botocore.exceptions import ClientError
+        from tests.bedrock_test_support import manual_test_prices
+
+        config_path = self.root / "exam.yaml"
+        config_path.write_text(yaml.safe_dump(self.config))
+        model_path = self.root / "config.yaml"
+        model_path.write_text(yaml.safe_dump(manual_test_prices({
+            "amazon_bedrock": {"region": "us-east-1"},
+            "models": {"annotation": "moonshotai.kimi-k2.5"},
+        })))
+        error = ClientError({
+            "Error": {"Code": "ValidationException", "Message": "Synthetic unsupported option"},
+            "ResponseMetadata": {"RequestId": "synthetic-layout-request"},
+        }, "Converse")
+        draft = (self.regions / "draft.json").read_bytes()
+        with patch("handwriting_grader.suggestions.BedrockClient") as constructor:
+            client = constructor.return_value.__enter__.return_value
+            client.generate_content.side_effect = error
+            self.assertEqual(main([
+                "suggest-regions", "--exam", str(config_path),
+                "--model-config", str(model_path), "--confirm-cost",
+            ]), 1)
+            self.assertEqual(client.generate_content.call_count, 1)
+        failure = json.loads((self.regions / "telemetry" / "bedrock_failures.jsonl").read_text())
+        self.assertEqual(failure["request_id"], "synthetic-layout-request")
+        self.assertIn("Synthetic unsupported option", failure["message"])
+        self.assertIsNone(json.loads((self.regions / "cost_summary.json").read_text())["total_cost_usd"])
+        self.assertFalse((self.regions / "ai_suggestions.json").exists())
+        self.assertEqual((self.regions / "draft.json").read_bytes(), draft)
+
+    def test_kimi31_layout_omits_temperature_through_real_strands(self):
+        from unittest.mock import Mock
+        from tests.bedrock_test_support import (
+            converse_response, kimi_profile_response, kimi_profile_test_prices, sdk_boundary,
+        )
+        from handwriting_grader.profiles import KIMI_PROFILE
+
+        config_path = self.root / "exam.yaml"
+        config_path.write_text(yaml.safe_dump(self.config))
+        model_path = self.root / "config.yaml"
+        model_path.write_text(yaml.safe_dump(kimi_profile_test_prices()))
+        responses = [
+            converse_response('{"boxes":[{"x":100,"y":200,"width":300,"height":400,"label":"1"}]}'),
+            converse_response('{"boxes":[]}'),
+        ]
+        for response in responses:
+            response["usage"].update(cacheReadInputTokens=0, cacheWriteInputTokens=0)
+        control = Mock()
+        control.get_inference_profile.return_value = kimi_profile_response()
+        original = (self.regions / "draft.json").read_bytes()
+        with sdk_boundary(responses) as boundary:
+            boundary.session.client.side_effect = (
+                lambda service_name, **kwargs: control if service_name == "bedrock" else boundary.runtime)
+            self.assertEqual(main([
+                "suggest-regions", "--exam", str(config_path),
+                "--model-config", str(model_path), "--confirm-cost",
+            ]), 0)
+            self.assertEqual(len(boundary.requests), 2)
+            for request in boundary.requests:
+                self.assertEqual(request["modelId"], KIMI_PROFILE)
+                self.assertEqual(request["inferenceConfig"], {"maxTokens": 8192})
+                self.assertEqual(set(request["messages"][0]["content"][0]), {"image"})
+        self.assertEqual((self.regions / "draft.json").read_bytes(), original)
+        self.assertEqual(json.loads((self.regions / "ai_suggestions.json").read_text())["model"], KIMI_PROFILE)
+
     def test_annotation_cache_reuses_results_without_skipping_confirmation(self):
         config_path = self.root / "exam.yaml"
         config_path.write_text(yaml.safe_dump(self.config))

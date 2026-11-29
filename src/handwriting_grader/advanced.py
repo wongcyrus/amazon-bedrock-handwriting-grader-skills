@@ -2,6 +2,8 @@
 
 import concurrent.futures
 import hashlib
+import io
+from decimal import Decimal
 import json
 import re
 import statistics
@@ -378,12 +380,12 @@ def _add_markdown_to_frame(text_frame, md_text, max_chars=1450):
                 run.font.color.rgb = RGBColor(0x1E, 0x29, 0x3B)
 
 
-def _generate_infographic(client, model, prompt, out_path: Path, label: str = ""):
+def _generate_infographic(client, model, prompt, out_path: Path, label: str = "", *, reference_png=None):
     from .bedrock_images import BedrockImageClient, validate_png
 
     if not isinstance(client, BedrockImageClient):
         raise ValueError("Infographics require the bounded Strands BedrockImageClient")
-    image = validate_png(client.generate_image(model=model, prompt=prompt))
+    image = validate_png(client.generate_image(model=model, prompt=prompt, reference_png=reference_png))
     with Path(out_path).open("xb") as file:
         file.write(image)
     return out_path
@@ -397,8 +399,8 @@ def report_directory(root, report_name):
 
 def image_report_settings(root, image_model_config=None, image_model=None):
     """Resolve explicit image-only settings without AWS, inference or output writes."""
-    from .bedrock_ai import load_target
-    from .bedrock_images import IMAGE_ENDPOINT, IMAGE_END_OF_LIFE, IMAGE_MODEL, image_options
+    from .bedrock_images import image_options
+    from .image_profiles import image_target
 
     if image_model_config is None:
         raise ValueError("Configure a separate private image_model_config for infographics")
@@ -406,13 +408,7 @@ def image_report_settings(root, image_model_config=None, image_model=None):
     before = file_hash(path)
     settings = yaml.safe_load(path.read_bytes())
     options = image_options(settings)
-    models = settings.get("models")
-    model = models.get("analytics_image") if isinstance(models, dict) else None
-    if model != IMAGE_MODEL or (image_model is not None and image_model != model):
-        raise ValueError(f"models.analytics_image and any image_model override must be exactly {IMAGE_MODEL}")
-    endpoint, _ = load_target(settings)
-    if endpoint != IMAGE_ENDPOINT:
-        raise ValueError("Stable Image Core is enabled only in the verified us-west-2 region")
+    target = image_target(settings, image_model)
     # Neither the grading nor analysis model configuration may be repurposed for
     # image consent: both are already bound to their respective approved runs.
     for manifest_path in (Path(root) / "manifest.json", Path(root).parent / "grading" / "manifest.json"):
@@ -423,9 +419,7 @@ def image_report_settings(root, image_model_config=None, image_model=None):
                 raise ValueError("A separate private image configuration is required")
     if file_hash(path) != before:
         raise ValueError("Image configuration changed while loading")
-    return {"model": model, "endpoint": endpoint, "config_path": str(path),
-            "config_sha256": before, "model_lifecycle": "LEGACY",
-            "scheduled_eol": IMAGE_END_OF_LIFE.isoformat(), "requires_existing_model_access": True, **options}
+    return {**target, "config_path": str(path), "config_sha256": before, **options}
 
 
 def _image_report_plan(validated):
@@ -439,13 +433,123 @@ def _image_report_plan(validated):
         # Deliberately exclude all free text, original question labels, roster
         # identifiers, answers and feedback, even if they have been approved.
         prompt = (
-            "Create a clean educational infographic on an off-white background with navy and blue accents. "
-            "Use only these aggregate reviewed assessment statistics; do not invent facts or people. "
+            "Create a text-free abstract educational background with navy and blue accents. "
+            "Use simple bold shapes, generous whitespace and no dense detail. "
+            "Do not draw letters, words, numbers, labels, captions, logos, charts or people. "
+            "The application adds large readable teaching diagrams locally afterwards. "
+            "The reference chart is context only; do not reproduce its text or numeric scale. "
+            "Use only these aggregate reviewed assessment statistics as context; do not invent facts. "
             f"Section: {label}. Students: {len(rows)}. Mean score: {statistics.mean(marks):.2f}. "
             f"Maximum score: {maximum:g}. No student names, IDs, individual scores or portraits. "
-            "Label the illustration AI-generated; review required. Use a simple aggregate score graphic.")
-        plan.append({"label": label, "prompt": prompt, "filename": f"infographic-{len(plan) + 1:03d}.png"})
+            "Leave the central area clear for the application-rendered infographic.")
+        plan.append({"label": label, "prompt": prompt, "filename": f"infographic-{len(plan) + 1:03d}.png",
+                     "aggregate": {"students": len(rows), "mean": statistics.mean(marks), "maximum": maximum}})
     return plan
+
+
+def _aggregate_reference(item):
+    """Render only public-style aggregate values, never roster/answer material."""
+    from PIL import Image, ImageDraw
+    from .bedrock_images import validate_png
+
+    data = item["aggregate"]
+    image = Image.new("RGB", (960, 640), "#faf9f5")
+    draw = ImageDraw.Draw(image)
+    draw.text((65, 65), item["label"], fill="#172554", font_size=36)
+    draw.rectangle((120, 205, 840, 390), outline="#172554", width=5)
+    width = round(720 * data["mean"] / data["maximum"])
+    if width > 0:
+        draw.rectangle((120, 205, 120 + width, 390), fill="#1e3a8a")
+    draw.text((120, 435), f"Mean: {data['mean']:.2f} / {data['maximum']:g}", fill="#172554", font_size=30)
+    draw.text((120, 490), f"Students: {data['students']}", fill="#172554", font_size=26)
+    draw.text((65, 580), "Local aggregate reference - not AI output", fill="#172554", font_size=20)
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return validate_png(output.getvalue())
+
+
+def _diagram_lines(text, *, size=44, width=1184):
+    from .infographic_layout import text_lines
+
+    return text_lines(text, size=size, width=width)
+
+
+def _load_infographic_content(root, path, plan, approval_hash):
+    from .infographic_layout import validate_visual
+
+    path = Path(path or root / "infographic-content.yaml").expanduser().resolve()
+    if not path.is_file():
+        raise ValueError("Useful infographics require an infographic-content.yaml plan or --infographic-content; "
+                         "prepare misconceptions, correct concepts and teaching actions first")
+    digest = file_hash(path)
+    if path.stat().st_size > 256 * 1024:
+        raise ValueError("Infographic content plan exceeds 256 KiB")
+    content = yaml.safe_load(path.read_bytes())
+    if (not isinstance(content, dict) or content.get("version") != 1
+            or content.get("analysis_approval_sha256") != approval_hash):
+        raise ValueError("Infographic content plan must bind the current analysis approval")
+    sections = content.get("sections")
+    if not isinstance(sections, list) or len(sections) != len(plan):
+        raise ValueError("Infographic content plan must cover the class and every question")
+    for item, section in zip(plan, sections):
+        if not isinstance(section, dict) or section.get("label") != item["label"]:
+            raise ValueError("Infographic content sections must match the current question order")
+        for field in ("heading", "misconception", "concept", "action"):
+            value = section.get(field)
+            if not isinstance(value, str) or not value.strip() or len(value) > 160:
+                raise ValueError(f"Infographic {field} must be a short, nonempty teaching statement")
+            _diagram_lines(value, size=50, width=1248) if field == "heading" else _diagram_lines(value)
+        item["diagram"] = {field: section[field].strip()
+                           for field in ("heading", "misconception", "concept", "action")}
+        validate_visual(section.get("visual"))
+        if section["visual"]["kind"] == "pathway":
+            from .infographic_layout import text_lines
+
+            text_lines(section["heading"], size=50, width=1248, max_lines=1)
+        item["diagram"]["visual"] = section["visual"]
+    if file_hash(path) != digest:
+        raise ValueError("Infographic content changed while loading")
+    return {
+        "path": str(path), "sha256": digest, "review_required": True,
+        "source": "locally prepared teaching-content selection; not new model output or human approval",
+    }
+
+
+def _presentation_infographic(item, original, destination):
+    from .bedrock_images import validate_png
+    from .infographic_layout import render_teaching_infographic
+
+    image = render_teaching_infographic(
+        {**item["diagram"], "section_label": item["label"]}, validate_png(original.read_bytes()))
+    with destination.open("xb") as file:
+        image.save(file, format="PNG")
+
+
+def _inspect_reusable_infographics(root, source, plan, approval_hash):
+    from .bedrock_images import validate_png
+
+    source = Path(source).expanduser().resolve()
+    if source.parent != root.resolve():
+        raise ValueError("Reusable infographics must belong to the same approved analysis run")
+    manifest_path = source / "manifest.json"
+    snapshot = {manifest_path: file_hash(manifest_path)}
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("completed") is not True or manifest.get("analysis_approval_sha256") != approval_hash:
+        raise ValueError("Reusable image report is incomplete or belongs to a different analysis approval")
+    originals = manifest.get("images", [])
+    if len(originals) != len(plan):
+        raise ValueError("Reusable image report does not cover the current infographic plan")
+    for item, original in zip(plan, originals):
+        if original.get("path") != item["filename"] or original.get("label") != item["label"]:
+            raise ValueError("Reusable infographic labels or paths do not match the current plan")
+        path = source / item["filename"]
+        if path.is_symlink() or file_hash(path) != original.get("sha256"):
+            raise ValueError("Reusable infographic hash changed")
+        validate_png(path.read_bytes())
+        snapshot[path] = original["sha256"]
+    if any(file_hash(path) != digest for path, digest in snapshot.items()):
+        raise ValueError("Reusable image report changed while loading")
+    return source, snapshot
 
 
 def _image_source_hashes(root, validated, config_path, image_config):
@@ -469,7 +573,7 @@ def _check_image_report_sources(preview, config, config_dir, config_path, run_id
 
 
 def inspect_image_report(config, config_dir, config_path, *, run_id=None, image_model=None,
-                         image_model_config=None, report_name="reports"):
+                         image_model_config=None, report_name="reports", infographic_content=None):
     """Offline consent preview: validate approvals, the full plan and exact private prices.
 
     Returns model, endpoint, config_path, request_count, estimated_cost_usd and a
@@ -488,6 +592,8 @@ def inspect_image_report(config, config_dir, config_path, *, run_id=None, image_
     snapshot = _image_source_hashes(root, validated, config_path, settings["config_path"])
     root, validated, _, _, _, _ = read_approved_analysis(config, config_dir, config_path, run_id=run_id)
     plan = _image_report_plan(validated)
+    content = _load_infographic_content(root, infographic_content, plan, file_hash(root / "approval.json"))
+    snapshot[content["path"]] = content["sha256"]
     if not 1 <= len(plan) <= settings["max_requests"]:
         raise ValueError("Image report request count exceeds the private max_requests budget")
     with BedrockImageClient(settings["endpoint"], pricing_config=settings["config_path"],
@@ -495,9 +601,12 @@ def inspect_image_report(config, config_dir, config_path, *, run_id=None, image_
         rates = client.preflight(settings["model"])
     if snapshot[settings["config_path"]] != settings["config_sha256"]:
         raise ValueError("Image configuration changed during preflight")
-    preview = {**settings, "request_count": len(plan), "estimated_cost_usd": len(plan) * float(rates["image"]),
+    estimate = float(Decimal(len(plan)) * Decimal(str(rates["image"])))
+    preview = {**settings, "request_count": len(plan), "estimated_cost_usd": estimate,
                "rates": rates, "source_sha256": snapshot, "report_path": report,
-               "approval_sha256": snapshot[str(root / "approval.json")]}
+               "approval_sha256": snapshot[str(root / "approval.json")], "infographic_content": content}
+    if settings["reference_required"]:
+        preview["reference_sha256"] = [hashlib.sha256(_aggregate_reference(item)).hexdigest() for item in plan]
     preview["revision_token"] = hashlib.sha256(
         json.dumps({"preview": preview, "plan": plan}, sort_keys=True, allow_nan=False, default=str).encode()).hexdigest()
     _check_image_report_sources(preview, config, config_dir, config_path, run_id)
@@ -505,20 +614,33 @@ def inspect_image_report(config, config_dir, config_path, *, run_id=None, image_
 
 
 def create_advanced_report(config, config_dir, config_path, *, run_id=None, infographics=False, image_model=None,
-                           image_model_config=None, report_name="reports", image_revision=None):
+                           image_model_config=None, report_name="reports", image_revision=None,
+                           reuse_infographics=None, infographic_content=None):
+    if infographics and reuse_infographics is not None:
+        raise ValueError("Choose paid image generation or offline reuse, not both")
     if not infographics and (image_model is not None or image_model_config is not None or image_revision is not None):
         raise ValueError("Image options require infographics=True")
+    if infographic_content is not None and not infographics and reuse_infographics is None:
+        raise ValueError("Infographic content requires image generation or offline image reuse")
     preview = None
     if infographics:
         preview = inspect_image_report(config, config_dir, config_path, run_id=run_id,
                                        image_model=image_model, image_model_config=image_model_config,
-                                       report_name=report_name)
+                                       report_name=report_name, infographic_content=infographic_content)
         if image_revision is not None and image_revision != preview["revision_token"]:
             raise ValueError("Image report consent preview changed; review costs and inputs again")
     root, validated, students, questions_text, overview, approval = read_approved_analysis(
         config, config_dir, config_path, run_id=run_id
     )
     approval_hash = file_hash(root / "approval.json")
+    plan = _image_report_plan(validated) if infographics or reuse_infographics is not None else []
+    content = _load_infographic_content(root, infographic_content, plan, approval_hash) if plan else None
+    reused_source = None
+    reused_snapshot = {}
+    if reuse_infographics is not None:
+        reused_source, reused_snapshot = _inspect_reusable_infographics(
+            root, reuse_infographics, plan, approval_hash)
+        reused_snapshot[Path(content["path"])] = content["sha256"]
     report = report_directory(root, report_name)
     try:
         report.mkdir(mode=0o700)
@@ -533,26 +655,41 @@ def create_advanced_report(config, config_dir, config_path, *, run_id=None, info
 
         report_manifest = {
             "version": 1, "completed": False, "analysis_approval_sha256": approval_hash,
-            "infographics_count": 0, "failed_infographics": [], "images": [],
+            "infographics_count": 0, "failed_infographics": [], "images": [], "references": [],
             "image_preflight": {**preview, "report_path": str(preview["report_path"])},
             "ai_generated_images_review_required": True,
+            "infographic_content": content,
         }
         atomic_json(report / "manifest.json", report_manifest)
         try:
             _check_image_report_sources(preview, config, config_dir, config_path, run_id)
-            plan = _image_report_plan(validated)
             if len(plan) != preview["request_count"]:
                 raise ValueError("Image report request plan changed")
             options = pricing_client_options(preview["config_path"], report / "telemetry")
             with BedrockImageClient(
                     preview["endpoint"], **options, max_requests=preview["max_requests"],
+                    failure_dir=report / "telemetry",
                     before_request=lambda: _check_image_report_sources(
                         preview, config, config_dir, config_path, run_id)) as client:
-                for item in plan:
+                for index, item in enumerate(plan):
                     _check_image_report_sources(preview, config, config_dir, config_path, run_id)
+                    reference = None
+                    if preview["reference_required"]:
+                        reference = _aggregate_reference(item)
+                        digest = hashlib.sha256(reference).hexdigest()
+                        if digest != preview["reference_sha256"][index]:
+                            raise ValueError("Aggregate reference changed since consent preview")
+                        reference_name = item["filename"].replace("infographic-", "reference-", 1)
+                        with (report / reference_name).open("xb") as file:
+                            file.write(reference)
+                        report_manifest["references"].append({
+                            "path": reference_name, "sha256": digest,
+                            "source": "locally rendered aggregate chart, not model output"})
+                        atomic_json(report / "manifest.json", report_manifest)
                     try:
                         path = _generate_infographic(client, preview["model"], item["prompt"],
-                                                     report / item["filename"], item["label"])
+                                                     report / item["filename"], item["label"],
+                                                     reference_png=reference)
                     except Exception:
                         report_manifest["failed_infographics"].append(item["filename"])
                         raise
@@ -563,9 +700,55 @@ def create_advanced_report(config, config_dir, config_path, *, run_id=None, info
                     report_manifest["infographics_count"] = len(images)
                     atomic_json(report / "manifest.json", report_manifest)
             _check_image_report_sources(preview, config, config_dir, config_path, run_id)
-        except Exception:
+        except Exception as exc:
+            atomic_json(report / "failure.json", {
+                "exception_type": type(exc).__name__, "message": str(exc),
+                "model": preview["model"], "endpoint": preview["endpoint"],
+                "diagnostic_notes": getattr(exc, "__notes__", []),
+                "retry_or_fallback": False,
+            })
             atomic_json(report / "manifest.json", report_manifest)
             raise
+    if reused_source is not None:
+        report_manifest = {
+            "version": 1, "completed": False, "analysis_approval_sha256": approval_hash,
+            "infographics_count": 0, "failed_infographics": [], "images": [], "references": [],
+            "ai_generated_images_review_required": True,
+            "infographic_content": content,
+            "image_reuse": {"source_report": str(reused_source),
+                           "source_sha256": {str(path): digest for path, digest in reused_snapshot.items()},
+                           "new_model_requests": 0},
+        }
+        atomic_json(report / "manifest.json", report_manifest)
+        for item in plan:
+            source = reused_source / item["filename"]
+            with (report / item["filename"]).open("xb") as file:
+                file.write(source.read_bytes())
+            if file_hash(report / item["filename"]) != reused_snapshot[source]:
+                raise ValueError("Reusable infographic changed during copy")
+            images.append((item["label"], report / item["filename"]))
+            report_manifest["images"].append({
+                "path": item["filename"], "sha256": reused_snapshot[source],
+                "label": item["label"], "review_required": True})
+            report_manifest["infographics_count"] = len(images)
+            atomic_json(report / "manifest.json", report_manifest)
+
+    presentation_images = []
+    if images:
+        report_manifest["presentation_images"] = []
+        for item, (_, original) in zip(plan, images):
+            filename = item["filename"].replace("infographic-", "slide-", 1)
+            destination = report / filename
+            _presentation_infographic(item, original, destination)
+            presentation_images.append((item["label"], destination))
+            report_manifest["presentation_images"].append({
+                "path": filename, "sha256": file_hash(destination), "label": item["label"],
+                "original_image": original.name, "aggregate": item["aggregate"],
+                "diagram": item["diagram"],
+                "source": "local illustrative infographic: source-bound labels, icons and relationships; blurred AI-derived background",
+                "review_required": True})
+        atomic_json(report / "manifest.json", report_manifest)
+
     document = Document()
     document.add_heading("Reviewed assessment analysis", 0)
     document.add_heading("Class overview", level=1)
@@ -578,14 +761,15 @@ def create_advanced_report(config, config_dir, config_path, *, run_id=None, info
     for row in rows:
         document.add_heading(row["id"], level=2)
         document.add_paragraph(students[row["script_index"]])
-    for label, path in images:
+    for label, path in presentation_images:
         document.add_heading(f"{label} infographic", level=1)
-        document.add_paragraph("AI-generated image — review required; verify all labels and claims.")
+        document.add_paragraph("Local teaching diagram with an AI-derived background — review required. "
+                               "Unmodified model originals are preserved separately.")
         document.add_picture(str(path), width=Inches(6))
     document.save(report / "teacher-report.docx")
 
     presentation = Presentation()
-    presentation.slide_width = Inches(13.333)
+    presentation.slide_width = Inches(40 / 3) if images else Inches(13.333)
     presentation.slide_height = Inches(7.5)
     blank_layout = presentation.slide_layouts[6]
 
@@ -599,44 +783,59 @@ def create_advanced_report(config, config_dir, config_path, *, run_id=None, info
 
     total_marks = sum(q["marks"] for q in questions)
     class_mean = statistics.mean(row["total"] for row in rows)
-    _add_analysis_slide("Class Overview", overview,
-                        f"Reviewed marks: {len(rows)} students; mean {class_mean:.2f} / {total_marks:g}.")
+    if not images:
+        _add_analysis_slide("Class Overview", overview,
+                            f"Reviewed marks: {len(rows)} students; mean {class_mean:.2f} / {total_marks:g}.")
 
-    chart_slide = presentation.slides.add_slide(blank_layout)
-    _add_styled_header(chart_slide, "Mean Score by Question (%)")
-    _add_content_card(chart_slide, Inches(0.55), Inches(1.2), Inches(12.23), Inches(5.9))
-    chart = CategoryChartData()
-    chart.categories = [q["question_number"] for q in questions]
-    chart.add_series("Mean (%)", [100 * statistics.mean(row["marks"][i] for row in rows) / q["marks"]
-                                   for i, q in enumerate(questions)])
-    chart_slide.shapes.add_chart(
-        XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.75), Inches(1.35), Inches(11.83), Inches(5.6), chart
-    )
-
-    for idx, question in enumerate(questions):
-        qn = question["question_number"]
-        mean = statistics.mean(row["marks"][idx] for row in rows)
-        _add_analysis_slide(
-            f"Question {qn}", questions_text[question_key(qn)],
-            f"Reviewed marks: {len(rows)} students; mean {mean:.2f} / {question['marks']:g} "
-            f"({100 * mean / question['marks']:.1f}%).",
+        chart_slide = presentation.slides.add_slide(blank_layout)
+        _add_styled_header(chart_slide, "Mean Score by Question (%)")
+        _add_content_card(chart_slide, Inches(0.55), Inches(1.2), Inches(12.23), Inches(5.9))
+        chart = CategoryChartData()
+        chart.categories = [q["question_number"] for q in questions]
+        chart.add_series("Mean (%)", [100 * statistics.mean(row["marks"][i] for row in rows) / q["marks"]
+                                       for i, q in enumerate(questions)])
+        chart_slide.shapes.add_chart(
+            XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.75), Inches(1.35), Inches(11.83), Inches(5.6), chart
         )
 
-    for label, path in images:
+        for idx, question in enumerate(questions):
+            qn = question["question_number"]
+            mean = statistics.mean(row["marks"][idx] for row in rows)
+            _add_analysis_slide(
+                f"Question {qn}", questions_text[question_key(qn)],
+                f"Reviewed marks: {len(rows)} students; mean {mean:.2f} / {question['marks']:g} "
+                f"({100 * mean / question['marks']:.1f}%).",
+            )
+
+    for index, (label, path) in enumerate(presentation_images):
         slide = presentation.slides.add_slide(blank_layout)
-        _add_styled_header(slide, f"{label} — AI-generated; review required")
-        slide.shapes.add_picture(str(path), Inches(2.16), Inches(1.2), width=Inches(9), height=Inches(6))
+        slide.shapes.add_picture(str(path), 0, 0, width=presentation.slide_width)
+        body = overview if index == 0 else questions_text[question_key(questions[index - 1]["question_number"])]
+        selected = plan[index]["diagram"]
+        slide.notes_slide.notes_text_frame.text = (
+            f"{label}\nLocal teaching-content draft:\n"
+            f"Possible misconception: {selected['misconception']}\n"
+            f"Correct concept: {selected['concept']}\nTeaching action: {selected['action']}\n\n"
+            f"Reviewed analysis (verify claims):\n{body}\n"
+            "Local teaching-content draft with an AI-derived decorative background. Review required. "
+            "Sample counts in qualitative feedback must not be treated as cohort statistics; "
+            "use approved-score analytics for counts and distributions.")
     presentation.save(report / "class-presentation.pptx")
     validate_analysis(config, config_dir, config_path, run_id=run_id)
     if (file_hash(root / "review.xlsx") != approval["review_sha256"]
             or file_hash(root / "manifest.json") != approval["manifest_sha256"]
             or file_hash(root / "approval.json") != approval_hash):
         raise ValueError("AI review changed during report generation")
+    if images:
+        if any(file_hash(path) != digest for path, digest in reused_snapshot.items()):
+            raise ValueError("Reusable image report changed before publication")
     if preview is not None:
         _check_image_report_sources(preview, config, config_dir, config_path, run_id)
-        for item in report_manifest["images"]:
+    if images:
+        for item in (report_manifest["images"] + report_manifest["references"]
+                     + report_manifest["presentation_images"]):
             if file_hash(report / item["path"]) != item["sha256"]:
-                raise ValueError("Generated image changed before report publication")
+                raise ValueError("Generated image or reference changed before report publication")
         report_manifest["completed"] = True
     else:
         report_manifest = {"version": 1, "completed": True, "analysis_approval_sha256": approval_hash,

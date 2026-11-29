@@ -3,12 +3,12 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
 from handwriting_grader.pricing import (
-    PriceVerificationError, configured_models, fetch_and_report, lookup_pricing,
+    configured_models, fetch_and_report, lookup_pricing,
     valid_rate, write_new_config,
 )
 from tests.bedrock_test_support import MODEL
@@ -30,12 +30,33 @@ class TestPrivateAWSPricing(unittest.TestCase):
         for value in (None, True, False, -1, float("nan"), float("inf"), {}, "not a price"):
             self.assertFalse(valid_rate(value))
 
-    def test_automatic_pricing_lookup_explicitly_fails_without_network(self):
-        with patch("urllib.request.urlopen") as network:
-            for function in (lookup_pricing, fetch_and_report):
-                with self.assertRaisesRegex(PriceVerificationError, "not implemented"):
-                    function("us-east-1", "in-region")
-            network.assert_not_called()
+    def test_catalog_lookup_and_alias_leave_missing_prices_unapproved_offline(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            root = Path(directory)
+            config = root / "model.yaml"
+            write_new_config(config, {
+                "amazon_bedrock": {"region": "us-east-1"},
+                "models": {"grading": MODEL}, "pricing": {},
+            })
+            before = config.read_bytes()
+            with patch("boto3.Session") as default_session:
+                for index, function in enumerate((lookup_pricing, fetch_and_report)):
+                    session = Mock()
+                    session.client.return_value.get_paginator.return_value.paginate.side_effect = [
+                        [{"Services": [{"ServiceCode": "AmazonBedrock",
+                                        "AttributeNames": ["model", "regionCode", "usagetype"]}]}],
+                        [{"AttributeValues": []}],
+                    ]
+                    result = function(config, root / f"lookup-{index}", session=session)
+                    self.assertEqual(result["status"], "UNPRICED")
+                    self.assertTrue(result["review_required"])
+                    self.assertEqual(result["models"][MODEL]["status"], "UNPRICED")
+                    self.assertTrue(all(rate is None
+                                        for rate in result["models"][MODEL]["rates"].values()))
+                    self.assertTrue(Path(result["report_path"]).is_file())
+                    session.client.assert_called_once_with("pricing", region_name="us-east-1")
+                default_session.assert_not_called()
+            self.assertEqual(config.read_bytes(), before)
 
     def test_private_writer_never_overwrites_or_follows_existing_symlink(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:

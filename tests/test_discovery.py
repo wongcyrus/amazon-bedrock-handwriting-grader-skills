@@ -16,9 +16,21 @@ from handwriting_grader.discovery import (
     EMBEDDING_MODEL, IMAGE_MODEL, discover_and_report, validate_model_eligibility, write_model_config,
 )
 from tests.bedrock_test_support import ENDPOINT, MODEL
+from handwriting_grader.profiles import KIMI_BASE_MODEL, KIMI_PROFILE
 
 
 class TestBedrockConfiguration(unittest.TestCase):
+    def test_kimi31_profile_is_exact_and_layout_only_without_changing_defaults(self):
+        for stage in ("annotation", "layout"):
+            validate_model_eligibility(KIMI_PROFILE, agent=stage)
+        for stage in ("grading", "ocr", "metadata", "rubric", "moderation", "analytics"):
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "only for annotation/layout"):
+                validate_model_eligibility(KIMI_PROFILE, agent=stage)
+        for model in (KIMI_BASE_MODEL, "global." + KIMI_BASE_MODEL, "in." + KIMI_BASE_MODEL,
+                      "us.moonshotai.kimi-k3", "school-kimi31"):
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                validate_model_eligibility(model, agent="annotation")
+
     def test_exact_supported_families_and_vision_stages(self):
         for stage in ("grading", "batch_grading", "annotation", "batch_metadata_ocr", "layout"):
             for model in (MODEL, "qwen.qwen3-vl-235b-a22b"):

@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import shutil
+import stat
 import struct
 import unittest
 import uuid
@@ -28,6 +29,19 @@ from handwriting_grader.bedrock_images import (
 )
 from handwriting_grader.pricing import PriceVerificationError
 from handwriting_grader.telemetry import TelemetryTracker
+from handwriting_grader.image_profiles import (
+    SKETCH_MODEL, SKETCH_BASE_MODEL, SKETCH_DESTINATIONS, sketch_routing,
+)
+
+SKETCH_ENDPOINT = "https://bedrock-runtime.us-east-1.amazonaws.com"
+
+
+def sketch_settings(maximum=100):
+    return manual_test_prices({
+        "amazon_bedrock": {"region": "us-east-1", "inference_profile": sketch_routing()},
+        "models": {"analytics_image": SKETCH_MODEL},
+        "image_options": {"max_requests": maximum},
+    }, endpoint=SKETCH_ENDPOINT)
 
 
 def settings(maximum=100):
@@ -44,16 +58,28 @@ def response(data=None):
 
 
 @contextmanager
-def image_boundary(payloads):
+def image_boundary(payloads, *, sketch=False):
     session = boto3.Session(aws_access_key_id="synthetic", aws_secret_access_key="synthetic",
                             region_name="us-west-2")
-    runtime = session.client("bedrock-runtime", endpoint_url=IMAGE_ENDPOINT,
+    runtime = session.client("bedrock-runtime", endpoint_url=SKETCH_ENDPOINT if sketch else IMAGE_ENDPOINT,
                              config=Config(retries={"total_max_attempts": 1}))
     requests = []
     runtime.meta.events.register("before-parameter-build.bedrock-runtime.InvokeModel",
                                 lambda params, **kwargs: requests.append(copy.deepcopy(params)))
     fake_session = Mock()
     fake_session.client.return_value = runtime
+    control = Mock()
+    if sketch:
+        control.get_inference_profile.return_value = {
+            "inferenceProfileId": SKETCH_MODEL, "status": "ACTIVE", "type": "SYSTEM_DEFINED",
+            "models": [{"modelArn": f"arn:aws:bedrock:{region}::foundation-model/{SKETCH_BASE_MODEL}"}
+                       for region in SKETCH_DESTINATIONS]}
+        control.get_foundation_model.return_value = {
+            "modelDetails": {"modelId": SKETCH_BASE_MODEL, "modelLifecycle": {"status": "ACTIVE"}}}
+        control.get_foundation_model_availability.return_value = {
+            "authorizationStatus": "AUTHORIZED", "entitlementAvailability": "AVAILABLE",
+            "regionAvailability": "AVAILABLE"}
+        fake_session.client.side_effect = lambda service, **kwargs: control if service == "bedrock" else runtime
     with Stubber(runtime) as stub:
         for payload in payloads:
             if isinstance(payload, Exception):
@@ -63,7 +89,7 @@ def image_boundary(payloads):
                 body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
                 stub.add_response("invoke_model", {"body": io.BytesIO(body), "contentType": "application/json"})
         with patch("boto3.Session", return_value=fake_session) as constructor:
-            yield SimpleNamespace(requests=requests, session=fake_session, constructor=constructor)
+            yield SimpleNamespace(requests=requests, session=fake_session, constructor=constructor, control=control)
         stub.assert_no_pending_responses()
     runtime.close()
 
@@ -119,6 +145,62 @@ class ImageTests(unittest.TestCase):
             self.assertTrue(tracker.traces[0].cost_known)
             self.assertEqual(tracker.traces[0].cost_usd, 0.123)
             self.assertTrue(all(check["kind"] == "image" for check in client._pricing_verifier.checks))
+
+    def test_active_sketch_uses_real_strands_profile_and_reference_without_llm(self):
+        from strands.tools.decorator import DecoratedFunctionTool
+
+        self.write_config(sketch_settings())
+        tracker = TelemetryTracker(config_path=self.config)
+        png = image_bytes((960, 640))
+        payload = response()
+        payload.pop("seeds")
+        with image_boundary([payload, payload], sketch=True) as boundary, \
+                patch.object(DecoratedFunctionTool, "__call__", side_effect=AssertionError("direct call")), \
+                patch("strands.Agent", side_effect=AssertionError("no LLM")), \
+                patch("strands.models.BedrockModel", side_effect=AssertionError("not Converse")), \
+                patch("handwriting_grader.telemetry.get_active_tracker", return_value=tracker):
+            with BedrockImageClient(SKETCH_ENDPOINT, pricing_config=self.config) as client:
+                for _ in range(2):
+                    self.assertEqual(client.generate_image(
+                        model=SKETCH_MODEL, prompt="Aggregate chart", reference_png=png), png)
+            self.assertEqual(boundary.control.get_inference_profile.call_count, 2)
+            boundary.control.get_inference_profile.assert_called_with(inferenceProfileIdentifier=SKETCH_MODEL)
+            for request in boundary.requests:
+                self.assertEqual(request["modelId"], SKETCH_MODEL)
+                body = json.loads(request["body"])
+                self.assertEqual(set(body), {"prompt", "image"})
+                self.assertEqual(base64.b64decode(body["image"]), png)
+            self.assertEqual(tracker.get_summary()["total_images"], 2)
+            self.assertTrue(all(trace.cost_known for trace in tracker.traces))
+
+    def test_sketch_reference_routing_prices_and_live_lifecycle_reject_without_inference(self):
+        self.write_config(sketch_settings())
+        with patch("boto3.Session") as session:
+            with BedrockImageClient(SKETCH_ENDPOINT, pricing_config=self.config) as client:
+                for reference in (None, image_bytes((640, 640)), image_bytes((960, 640), "JPEG")):
+                    with self.subTest(reference=type(reference)), self.assertRaises(ValueError):
+                        client.generate_image(model=SKETCH_MODEL, prompt="chart", reference_png=reference)
+            session.assert_not_called()
+        for field in ("inference_profile", "destination_regions", "base_model", "deployment_type"):
+            config = sketch_settings()
+            config["pricing_sources"][SKETCH_MODEL].pop(field)
+            self.write_config(config)
+            with patch("boto3.Session") as session, self.assertRaises(PriceVerificationError):
+                BedrockImageClient(SKETCH_ENDPOINT, pricing_config=self.config).generate_image(
+                    model=SKETCH_MODEL, prompt="chart", reference_png=image_bytes((960, 640)))
+            session.assert_not_called()
+        self.write_config(sketch_settings())
+        for invalid in ("profile", "lifecycle", "access"):
+            with image_boundary([], sketch=True) as boundary:
+                if invalid == "profile":
+                    boundary.control.get_inference_profile.return_value["models"].pop()
+                elif invalid == "lifecycle":
+                    boundary.control.get_foundation_model.return_value["modelDetails"]["modelLifecycle"]["status"] = "LEGACY"
+                else:
+                    boundary.control.get_foundation_model_availability.return_value["authorizationStatus"] = "NOT_AUTHORIZED"
+                with BedrockImageClient(SKETCH_ENDPOINT, pricing_config=self.config) as client, self.assertRaises(ValueError):
+                    client.generate_image(model=SKETCH_MODEL, prompt="chart", reference_png=image_bytes((960, 640)))
+                self.assertEqual(boundary.requests, [])
 
     def test_no_direct_fallback_when_strands_does_not_execute(self):
         from strands.tools.decorator import DecoratedFunctionTool
@@ -230,12 +312,14 @@ class ImageTests(unittest.TestCase):
                 self.assertEqual(len(boundary.requests), 1)
         self.assertEqual(len(tracker.traces), 2)
         self.assertTrue(all(not trace.cost_known for trace in tracker.traces))
+        self.assertEqual(tracker.get_summary()["total_images"], 0)
 
     def test_malformed_filtered_oversized_and_nonfinite_provider_responses(self):
         valid = response()
         invalid = [
             [], {}, {**valid, "images": []}, {**valid, "images": valid["images"] * 2},
             {**valid, "images": ["not-base64!"]}, {**valid, "seeds": [float("inf")]},
+            {**valid, "seeds": None},
             {**valid, "finish_reasons": [None, None]}, {**valid, "extra": 1},
             {**valid, "images": ["a" * (14 * 1024 * 1024)]},
             b'{"images":[],"images":[],"seeds":[1],"finish_reasons":[null]}',
@@ -258,11 +342,45 @@ class ImageTests(unittest.TestCase):
         invalid = [image_bytes((960, 640), "JPEG"), image_bytes((639, 640)), image_bytes((1537, 640)),
                    png[:-1], png + b"trailing", png[:45] + b"corrupt" + png[52:],
                    png[:33] + chunk(b"acTL", struct.pack(">II", 1, 0)) + png[33:],
-                   png[:33] + chunk(b"zTXt", b"key\x00\x00" + zlib.compress(b"x" * 1000)) + png[33:]]
+                   png[:33] + chunk(b"zTXt", b"key\x00\x00" + zlib.compress(b"x" * (256 * 1024 + 1))) + png[33:],
+                   png[:33] + chunk(b"ABCD", b"unknown critical") + png[33:]]
         for data in invalid:
             with self.subTest(size=len(data)), self.assertRaises(ValueError):
                 validate_png(data)
         self.assertEqual(validate_png(png), png)
+
+    def test_provider_png_metadata_is_preserved_with_bounded_decompression(self):
+        png = image_bytes((960, 640))
+
+        def chunk(kind, content):
+            return (struct.pack(">I", len(content)) + kind + content
+                    + struct.pack(">I", zlib.crc32(kind + content) & 0xFFFFFFFF))
+
+        for kind, content in (
+            (b"tEXt", b"Software\x00Stability"),
+            (b"zTXt", b"Description\x00\x00" + zlib.compress(b"provider metadata")),
+            (b"iTXt", b"Description\x00\x00\x00en\x00Description\x00provider metadata"),
+            (b"iTXt", b"Description\x00\x01\x00en\x00Description\x00" + zlib.compress(b"metadata")),
+            (b"caBX", b"bounded content credentials"),
+            (b"fdEC", b"bounded provider ancillary metadata"),
+        ):
+            value = png[:33] + chunk(kind, content) + png[33:]
+            with self.subTest(kind=kind):
+                self.assertEqual(validate_png(value), value)
+        value = png[:33] + chunk(b"zTXt", b"key\x00\x00not zlib") + png[33:]
+        with self.assertRaises(ValueError):
+            validate_png(value)
+
+    def test_invalid_provider_response_is_saved_privately_without_retry(self):
+        payload = {**response(), "images": ["bad"]}
+        failure_dir = self.root / "private-failures"
+        with image_boundary([payload]) as boundary:
+            with self.client(failure_dir=failure_dir) as client, self.assertRaises(ValueError):
+                client.generate_image(prompt="Aggregate chart")
+        self.assertEqual(len(boundary.requests), 1)
+        saved = failure_dir / "image-response-000001.json"
+        self.assertEqual(json.loads(saved.read_bytes()), payload)
+        self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
 
     def test_source_callback_rejects_immediately_before_paid_request(self):
         with image_boundary([]) as boundary:

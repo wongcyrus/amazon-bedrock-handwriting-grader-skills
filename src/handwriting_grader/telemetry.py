@@ -196,6 +196,28 @@ class TelemetryTracker:
         )
         return self._append_trace(trace)
 
+    def record_failed_call(self, phase, step_label, model, error, duration_sec):
+        trace = self.record_call(phase, step_label + " (failed attempt)", model, None, duration_sec)
+        if self.log_dir is not None:
+            response = getattr(error, "response", {})
+            response = response if isinstance(response, dict) else {}
+            details = response.get("Error", {})
+            metadata = response.get("ResponseMetadata", {})
+            record = {
+                "timestamp": trace.timestamp, "phase": phase, "step_label": step_label, "model": model,
+                "error_type": type(error).__name__,
+                "error_code": details.get("Code") if isinstance(details, dict) else None,
+                "request_id": metadata.get("RequestId") if isinstance(metadata, dict) else None,
+                "message": str(error), "usage": None, "cost_usd": None,
+                "sending_and_billing_unconfirmed": True,
+            }
+            with self._lock:
+                descriptor = os.open(self.log_dir / "bedrock_failures.jsonl",
+                                     os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+                with os.fdopen(descriptor, "a", encoding="utf-8") as file:
+                    file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        return trace
+
     def record_answer_call(self, tool, duration_sec, cost_usd=None):
         known = valid_rate(cost_usd)
         trace = CallTrace(
@@ -215,7 +237,7 @@ class TelemetryTracker:
             timestamp=datetime.now(timezone.utc).isoformat(),
             phase="image_generation", step_label="Stability image", model=model,
             prompt_tokens=0, candidate_tokens=0, total_tokens=0, cached_tokens=0,
-            thoughts_tokens=0, images_count=1, latency_ms=round(duration_sec * 1000.0, 1),
+            thoughts_tokens=0, images_count=int(known), latency_ms=round(duration_sec * 1000.0, 1),
             cost_usd=float(cost_usd) if known else 0.0, cost_known=known, cache_write_tokens=0,
         ))
 

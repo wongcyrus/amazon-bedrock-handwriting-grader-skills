@@ -7,7 +7,7 @@ import logging
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
@@ -18,8 +18,10 @@ from handwriting_grader.bedrock_ai import (
 )
 from handwriting_grader.pricing import PriceVerificationError
 from tests.bedrock_test_support import (
-    ENDPOINT, MODEL, converse_response, image_bytes, manual_test_prices, sdk_boundary,
+    ENDPOINT, MODEL, converse_response, image_bytes, kimi_profile_response,
+    kimi_profile_test_prices, manual_test_prices, sdk_boundary,
 )
+from handwriting_grader.profiles import KIMI_PROFILE
 
 
 class Answer(BaseModel):
@@ -84,6 +86,120 @@ class TestBedrockTransport(unittest.TestCase):
                              [{"role": "user", "content": [{"text": "student-two"}]}])
             self.assertEqual(boundary.constructor.call_count, 2)
             output.assert_not_called()
+
+    def test_kimi31_real_strands_is_image_first_stateless_and_accounts_for_implicit_cache(self):
+        self.config.write_text(yaml.safe_dump(kimi_profile_test_prices()), encoding="utf-8")
+        response = converse_response()
+        response["usage"].update(totalTokens=23, cacheReadInputTokens=5, cacheWriteInputTokens=2)
+        control = Mock()
+        control.get_inference_profile.return_value = kimi_profile_response()
+        image = image_bytes()
+        with sdk_boundary([response, response]) as boundary:
+            boundary.session.client.side_effect = (
+                lambda service_name, **kwargs: control if service_name == "bedrock" else boundary.runtime)
+            with self.client() as client:
+                for prompt in ("first", "second"):
+                    result = client.generate_content(
+                        model=KIMI_PROFILE, contents=[prompt, ImagePart(image, "image/png")],
+                        config=GenerationConfig(response_schema=Answer, max_output_tokens=128),
+                    )
+            self.assertEqual(len(boundary.requests), 2)
+            self.assertEqual(control.get_inference_profile.call_count, 2)
+            control.get_inference_profile.assert_called_with(inferenceProfileIdentifier=KIMI_PROFILE)
+            self.assertEqual(control.close.call_count, 2)
+            for request, prompt in zip(boundary.requests, ("first", "second")):
+                self.assertEqual(request["modelId"], KIMI_PROFILE)
+                self.assertEqual(request["messages"], [{"role": "user", "content": [
+                    {"image": {"format": "png", "source": {"bytes": image}}}, {"text": prompt},
+                ]}])
+                self.assertEqual(request["inferenceConfig"], {"maxTokens": 128})
+                self.assertIn("outputConfig", request)
+                self.assertNotIn("toolConfig", request)
+                self.assertNotIn("additionalModelRequestFields", request)
+            self.assertEqual(result.parsed.answer, "ok")
+            usage = result.usage_metadata
+            self.assertEqual((usage.prompt_token_count, usage.cached_content_token_count,
+                              usage.cache_write_token_count, usage.cache_write_ttl), (19, 5, 2, "30m"))
+            from handwriting_grader.telemetry import TelemetryTracker
+            tracker = TelemetryTracker()
+            tracker.rates_table = {KIMI_PROFILE: client._pricing_verifier.checks[-1]["rates"]}
+            trace = tracker.record_call("suggest_regions", "page", KIMI_PROFILE, usage, 1)
+            self.assertTrue(trace.cost_known)
+            self.assertAlmostEqual(trace.cost_usd, 0.0000615)
+
+    def test_kimi31_changed_live_profile_blocks_before_strands_without_fallback(self):
+        self.config.write_text(yaml.safe_dump(kimi_profile_test_prices()), encoding="utf-8")
+        changed = kimi_profile_response()
+        changed["models"][0]["modelArn"] = changed["models"][0]["modelArn"].replace("us-east-1", "eu-west-1")
+        duplicate = kimi_profile_response()
+        duplicate["models"][1] = duplicate["models"][0]
+        for response in ({}, {**kimi_profile_response(), "status": "INACTIVE"},
+                         {**kimi_profile_response(), "inferenceProfileId": "global.moonshotai.kimi-k3.1"},
+                         changed, duplicate):
+            control = Mock()
+            control.get_inference_profile.return_value = response
+            with self.subTest(response=response), sdk_boundary([]) as boundary, \
+                    patch("strands.models.BedrockModel") as provider:
+                boundary.session.client.return_value = control
+                with self.assertRaisesRegex(ValueError, "Live Kimi K3.1"):
+                    self.client().generate_content(model=KIMI_PROFILE, contents="read")
+                provider.assert_not_called()
+                self.assertEqual(boundary.requests, [])
+                control.close.assert_called_once()
+
+    def test_kimi31_explicit_temperature_is_rejected_before_any_aws_request(self):
+        with patch("boto3.Session") as session, patch("strands.models.BedrockModel") as provider:
+            with self.assertRaisesRegex(ValueError, "does not support temperature"):
+                self.client().generate_content(
+                    model=KIMI_PROFILE, contents="read", config=GenerationConfig(temperature=0))
+            session.assert_not_called()
+            provider.assert_not_called()
+
+    def test_kimi31_missing_cache_usage_is_unknown_and_invalid_json_is_not_repaired(self):
+        self.config.write_text(yaml.safe_dump(kimi_profile_test_prices()), encoding="utf-8")
+        control = Mock()
+        control.get_inference_profile.return_value = kimi_profile_response()
+        for missing in ("cacheReadInputTokens", "cacheWriteInputTokens"):
+            response = converse_response()
+            response["usage"].update(cacheReadInputTokens=0, cacheWriteInputTokens=0)
+            response["usage"].pop(missing)
+            with self.subTest(missing=missing), sdk_boundary([response]) as boundary:
+                boundary.session.client.side_effect = (
+                    lambda service_name, **kwargs: control if service_name == "bedrock" else boundary.runtime)
+                result = self.client().generate_content(model=KIMI_PROFILE, contents="read")
+                self.assertIsNone(result.usage_metadata)
+                self.assertEqual(len(boundary.requests), 1)
+        with sdk_boundary([converse_response("not json")]) as boundary:
+            boundary.session.client.side_effect = (
+                lambda service_name, **kwargs: control if service_name == "bedrock" else boundary.runtime)
+            with self.assertRaises(ValueError):
+                self.client().generate_content(
+                    model=KIMI_PROFILE, contents="read", config=GenerationConfig(response_schema=Answer))
+            self.assertEqual(len(boundary.requests), 1)
+
+    def test_explicitly_disabled_prompt_cache_needs_no_cache_price_or_cache_points(self):
+        from strands.models import BedrockModel
+
+        config = manual_test_prices()
+        config["pricing"][MODEL].pop("cached")
+        config["pricing_sources"][MODEL]["prompt_caching"] = "disabled"
+        self.config.write_text(yaml.safe_dump(config), encoding="utf-8")
+        original = BedrockModel.stream
+        options = []
+
+        async def observed(model, messages, *args, **kwargs):
+            options.append(model.config)
+            async for event in original(model, messages, *args, **kwargs):
+                yield event
+
+        with sdk_boundary([converse_response()]) as boundary, \
+                patch.object(BedrockModel, "stream", observed):
+            result = self.client().generate_content(model=MODEL, contents="read")
+        self.assertEqual(result.text, '{"answer":"ok"}')
+        self.assertEqual(len(boundary.requests), 1)
+        self.assertNotIn("cachePoint", json.dumps(boundary.requests[0]))
+        for key in ("cache_config", "cache_prompt", "cache_tools"):
+            self.assertIsNone(options[0][key])
 
     def test_debug_sdk_logging_does_not_export_student_prompts_or_answers(self):
         output = io.StringIO()

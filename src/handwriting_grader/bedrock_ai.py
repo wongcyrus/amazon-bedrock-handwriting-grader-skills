@@ -120,11 +120,13 @@ class AIResponse:
     embeddings: list = field(default_factory=list)
 
 
-def normalize_usage(usage, *, cache_write_ttl=None):
+def normalize_usage(usage, *, cache_write_ttl=None, require_cache_usage=False):
     """Normalize provider cache conventions using the service's reported total."""
     if not isinstance(usage, dict):
         return None
     required = ("inputTokens", "outputTokens", "totalTokens")
+    if require_cache_usage:
+        required += ("cacheReadInputTokens", "cacheWriteInputTokens")
     keys = (*required, "cacheReadInputTokens", "cacheWriteInputTokens", "totalTokens")
     if any(key not in usage for key in required) or any(
             type(usage[key]) is not int or usage[key] < 0 for key in keys if key in usage):
@@ -226,7 +228,7 @@ def _validate_image(image, capabilities):
         raise ValueError("Invalid image payload") from exc
 
 
-async def _collect(model, messages):
+async def _collect(model, messages, *, cache_write_ttl=None, require_cache_usage=False):
     text, stop, usage, refused = [], None, None, False
     async for event in model.stream(messages):
         delta = event.get("contentBlockDelta", {}).get("delta", {})
@@ -244,7 +246,8 @@ async def _collect(model, messages):
     result = "".join(text)
     if not result.strip():
         raise BedrockIncompleteResponse("incomplete", "empty_or_refused_response")
-    return result, normalize_usage(usage)
+    return result, normalize_usage(usage, cache_write_ttl=cache_write_ttl,
+                                   require_cache_usage=require_cache_usage)
 
 
 def _run(coroutine):
@@ -298,7 +301,7 @@ class BedrockClient:
             if Path(self._pricing_config).expanduser().resolve() != verifier.config_path:
                 raise PriceVerificationError("Client and run use different pricing configurations")
         self._pricing_verifier = verifier
-        rates = verifier.verify(self.endpoint, model)
+        rates = verifier.verify(self.endpoint, model, prompt_caching=False)
         if not isinstance(rates, dict):
             raise PriceVerificationError("Price verifier returned no verified rates")
         if tracker is not None:
@@ -329,6 +332,8 @@ class BedrockClient:
                 isinstance(config.temperature, bool) or not isinstance(config.temperature, (int, float))
                 or not math.isfinite(config.temperature) or not 0 <= config.temperature <= 1):
             raise ValueError("temperature must be between zero and one")
+        if config.temperature is not None and not capabilities.get("temperature_supported", True):
+            raise ValueError("Kimi K3.1 Converse does not support temperature; omit the setting")
         if config.response_mime_type not in (None, "text/plain", "application/json"):
             raise ValueError("Unsupported response MIME type")
         if config.response_schema is not None and (
@@ -344,6 +349,8 @@ class BedrockClient:
             raise ValueError("At most 20 images are permitted per Bedrock request")
         for image in images:
             _validate_image(image, capabilities)
+        if capabilities.get("images_first"):
+            values = images + [value for value in values if isinstance(value, str)]
         parts = [{"text": value} if isinstance(value, str) else
                  {"image": {"format": value.mime_type.split("/")[1],
                             "source": {"bytes": value.data}}} for value in values]
@@ -369,20 +376,34 @@ class BedrockClient:
 
         aws = verifier.aws_options
         session = boto3.Session(**aws)
+        client_config = Config(
+            retries={"total_max_attempts": 1, "mode": "standard"},
+            connect_timeout=min(self._timeout, 10), read_timeout=self._timeout,
+        )
+        from .profiles import KIMI_PROFILE, validate_live_profile
+
+        if model == KIMI_PROFILE:
+            control = session.client("bedrock", region_name=aws["region_name"], config=client_config)
+            try:
+                validate_live_profile(control.get_inference_profile(inferenceProfileIdentifier=model))
+            finally:
+                control.close()
         provider = BedrockModel(
             model_id=model, endpoint_url=self.endpoint,
             boto_session=session, streaming=False, max_tokens=config.max_output_tokens,
+            cache_config=None, cache_prompt=None, cache_tools=None,
             temperature=config.temperature,
-            boto_client_config=Config(
-                retries={"total_max_attempts": 1, "mode": "standard"},
-                connect_timeout=min(self._timeout, 10), read_timeout=self._timeout,
-            ), **options,
+            boto_client_config=client_config, **options,
         )
         try:
             self._require_prices(model)
             token = _PRIVATE_INFERENCE.set(True)
             try:
-                text, usage = _run(_collect(provider, [{"role": "user", "content": parts}]))
+                text, usage = _run(_collect(
+                    provider, [{"role": "user", "content": parts}],
+                    cache_write_ttl=capabilities.get("cache_write_ttl"),
+                    require_cache_usage=capabilities.get("implicit_prompt_caching", False),
+                ))
             finally:
                 _PRIVATE_INFERENCE.reset(token)
         finally:

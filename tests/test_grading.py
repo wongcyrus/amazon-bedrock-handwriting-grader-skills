@@ -2431,6 +2431,20 @@ class GradingTests(unittest.TestCase):
         book.save(output / "review.xlsx")
         book.close()
         approve_analysis(self.config, self.root, self.exam)
+        (output / "infographic-content.yaml").write_text(yaml.safe_dump({
+            "version": 1, "analysis_approval_sha256": file_hash(output / "approval.json"),
+            "sections": [
+                {"label": label, "heading": "Explain the connection, not only the keyword",
+                 "misconception": "Naming a concept without explaining it.",
+                 "concept": "Connect the concept to the required outcome.",
+                 "action": "Practise a complete answer using a because sentence.",
+                 "visual": {"kind": "process", "tip": "Explain the connection, not only the keyword.",
+                            "nodes": [{"icon": "search", "label": "Read"},
+                                      {"icon": "book", "label": "Explain"},
+                                      {"icon": "checklist", "label": "Check"}]}}
+                for label in ("Class overview", "Question 1")
+            ],
+        }))
         images = self.root / "private-image-models.yaml"
         images.write_text(yaml.safe_dump(manual_test_prices({
             "amazon_bedrock": {"region": "us-west-2"},
@@ -2440,7 +2454,9 @@ class GradingTests(unittest.TestCase):
         return root, output, images
 
     def test_image_report_offline_preflight_and_real_tool_images_preserve_approvals(self):
-        from handwriting_grader.advanced import create_advanced_report, inspect_image_report
+        from handwriting_grader.advanced import (
+            _image_report_plan, create_advanced_report, inspect_image_report, read_approved_analysis,
+        )
         from test_bedrock_images import image_boundary, response
 
         grading, analysis, images = self.prepare_image_analysis()
@@ -2465,19 +2481,185 @@ class GradingTests(unittest.TestCase):
             self.assertNotIn("Alice", prompt)
             self.assertNotIn("001", prompt)
             self.assertNotIn("freeform analysis", prompt)
+            self.assertIn("Do not draw letters, words, numbers", prompt)
         manifest = json.loads((report / "manifest.json").read_text())
         self.assertTrue(manifest["completed"])
         self.assertEqual(manifest["infographics_count"], 2)
         self.assertTrue(manifest["ai_generated_images_review_required"])
         self.assertEqual(len(Document(report / "teacher-report.docx").inline_shapes), 2)
         presentation = Presentation(report / "class-presentation.pptx")
-        self.assertEqual(len(presentation.slides), 5)
-        self.assertTrue(any("review required" in shape.text for slide in presentation.slides
-                            for shape in slide.shapes if shape.has_text_frame))
+        self.assertEqual(len(presentation.slides), 2)
+        for slide, item in zip(presentation.slides, manifest["presentation_images"]):
+            self.assertEqual(len(slide.shapes), 1)
+            picture = slide.shapes[0]
+            self.assertEqual((picture.left, picture.top), (0, 0))
+            self.assertEqual((picture.width, picture.height),
+                             (presentation.slide_width, presentation.slide_height))
+            self.assertEqual(picture.image.size, (1440, 810))
+            self.assertEqual(picture.image.blob, (report / item["path"]).read_bytes())
+            self.assertIn("review required", slide.notes_slide.notes_text_frame.text.lower())
+            self.assertIn("reviewed freeform analysis", slide.notes_slide.notes_text_frame.text)
+            self.assertNotEqual(file_hash(report / item["path"]), file_hash(report / item["original_image"]))
+        self.assertEqual([item["aggregate"] for item in manifest["presentation_images"]],
+                         [item["aggregate"] for item in _image_report_plan(
+                             read_approved_analysis(self.config, self.root, self.exam)[1])])
         self.assertEqual({path: file_hash(path) for path in protected}, hashes)
         with patch("boto3.Session") as session, self.assertRaisesRegex(ValueError, "already exist"):
             create_advanced_report(self.config, self.root, self.exam, infographics=True, image_model_config=images)
         session.assert_not_called()
+
+    def test_image_report_offline_reuse_preserves_originals_without_aws(self):
+        from handwriting_grader.advanced import create_advanced_report
+        from test_bedrock_images import image_boundary, response
+
+        grading, analysis, images = self.prepare_image_analysis()
+        with image_boundary([response(), response()]):
+            original = create_advanced_report(
+                self.config, self.root, self.exam, infographics=True, image_model_config=images)
+        protected = [directory / name for directory in (grading, analysis)
+                     for name in ("review.xlsx", "manifest.json", "approval.json")]
+        protected.extend(original.iterdir())
+        protected = [path for path in protected if path.is_file()]
+        hashes = {path: file_hash(path) for path in protected}
+        with patch("boto3.Session") as session:
+            for flags in (["--confirm-cost"], ["--image-model-config", str(images)]):
+                self.assertEqual(main([
+                    "advanced-report", "--exam", str(self.exam), "--reuse-infographics", str(original),
+                    "--report-name", "readable", *flags,
+                ]), 1)
+                self.assertFalse((analysis / "readable").exists())
+            self.assertEqual(main([
+                "advanced-report", "--exam", str(self.exam), "--reuse-infographics", str(original),
+                "--report-name", "readable",
+            ]), 0)
+            session.assert_not_called()
+        rebuilt = analysis / "readable"
+        manifest = json.loads((rebuilt / "manifest.json").read_text())
+        self.assertTrue(manifest["completed"])
+        self.assertEqual(manifest["image_reuse"]["new_model_requests"], 0)
+        self.assertEqual(len(Presentation(rebuilt / "class-presentation.pptx").slides), 2)
+        for image in manifest["images"]:
+            self.assertEqual((rebuilt / image["path"]).read_bytes(), (original / image["path"]).read_bytes())
+        self.assertEqual({path: file_hash(path) for path in protected}, hashes)
+        self.assertFalse((rebuilt / "telemetry").exists())
+
+    def test_image_report_reuse_rejects_incomplete_stale_or_modified_sources_before_writes(self):
+        from handwriting_grader.advanced import create_advanced_report
+        from test_bedrock_images import image_boundary, response
+
+        _, analysis, images = self.prepare_image_analysis()
+        with image_boundary([response(), response()]):
+            original = create_advanced_report(
+                self.config, self.root, self.exam, infographics=True, image_model_config=images)
+        source_manifest = original / "manifest.json"
+        saved_manifest = source_manifest.read_bytes()
+        manifest = json.loads(saved_manifest)
+        for change in ({"completed": False}, {"analysis_approval_sha256": "stale"},
+                       {"images": [{**manifest["images"][0], "path": "../outside.png"},
+                                   manifest["images"][1]]}):
+            source_manifest.write_text(json.dumps({**manifest, **change}))
+            with patch("boto3.Session") as session, self.assertRaises(ValueError):
+                create_advanced_report(self.config, self.root, self.exam,
+                                       reuse_infographics=original, report_name="readable")
+            session.assert_not_called()
+            self.assertFalse((analysis / "readable").exists())
+        source_manifest.write_bytes(saved_manifest)
+        (original / manifest["images"][0]["path"]).write_bytes(b"changed")
+        with patch("boto3.Session") as session, self.assertRaisesRegex(ValueError, "hash changed"):
+            create_advanced_report(self.config, self.root, self.exam,
+                                   reuse_infographics=original, report_name="readable")
+        session.assert_not_called()
+        self.assertFalse((analysis / "readable").exists())
+
+    def test_local_infographic_content_changes_with_visual_content_not_mean_score(self):
+        from PIL import Image
+        from handwriting_grader.advanced import _presentation_infographic
+
+        original = self.root / "original.png"
+        Image.new("RGB", (960, 640), "red").save(original)
+        item = {"label": "Class overview", "aggregate": {"mean": 0, "maximum": 10, "students": 30},
+                "diagram": {"heading": "Explain the connection",
+                            "misconception": "Naming the concept without explaining it.",
+                            "concept": "Connect the concept to the required outcome.",
+                            "action": "Practise a complete answer using because.",
+                            "visual": {"kind": "process", "tip": "Explain the connection.",
+                                       "nodes": [{"icon": "search", "label": "Read"},
+                                                 {"icon": "book", "label": "Explain"},
+                                                 {"icon": "checklist", "label": "Check"}]}}}
+        first = self.root / "first.png"
+        second = self.root / "second.png"
+        third = self.root / "third.png"
+        _presentation_infographic(item, original, first)
+        item["aggregate"]["mean"] = 10
+        _presentation_infographic(item, original, second)
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        item["diagram"]["visual"]["nodes"][2]["label"] = "Review every part"
+        _presentation_infographic(item, original, third)
+        self.assertNotEqual(first.read_bytes(), third.read_bytes())
+
+    def test_local_infographic_renders_distinct_visual_relationships(self):
+        import io
+        from PIL import Image, ImageDraw
+        from handwriting_grader.infographic_layout import render_teaching_infographic
+
+        original = io.BytesIO()
+        Image.new("RGB", (960, 640), "white").save(original, format="PNG")
+        nodes = [{"icon": "book", "label": "Theory"}, {"icon": "tools", "label": "Practice"},
+                 {"icon": "lightbulb", "label": "Problem solving"}, {"icon": "briefcase", "label": "Work"}]
+        layouts = []
+        original_text = ImageDraw.ImageDraw.text
+
+        def bounded_text(draw, position, text, *args, **kwargs):
+            left, top, right, bottom = draw.textbbox(
+                position, text, font_size=kwargs["font_size"], anchor=kwargs.get("anchor"))
+            self.assertGreaterEqual(left, 0)
+            self.assertGreaterEqual(top, 0)
+            self.assertLessEqual(right, 1440)
+            self.assertLessEqual(bottom, 810)
+            return original_text(draw, position, text, *args, **kwargs)
+
+        with patch.object(ImageDraw.ImageDraw, "text", autospec=True, side_effect=bounded_text):
+            for kind, count in (("process", 3), ("combine", 3), ("comparison", 2), ("pathway", 2), ("hub", 4)):
+                image = render_teaching_infographic(
+                    {"section_label": "Question 1", "heading": "Connect ideas visually",
+                     "visual": {"kind": kind, "nodes": nodes[:count], "tip": "Explain the connection.",
+                                "relation": "Successful completion"}}, original.getvalue())
+                self.assertEqual(image.size, (1440, 810))
+                layouts.append(image.tobytes())
+        self.assertEqual(len(set(layouts)), len(layouts))
+
+    def test_image_report_requires_source_bound_readable_teaching_content_before_aws_or_writes(self):
+        from handwriting_grader.advanced import inspect_image_report
+
+        _, analysis, images = self.prepare_image_analysis()
+        path = analysis / "infographic-content.yaml"
+        saved = path.read_bytes()
+        path.unlink()
+        with patch("boto3.Session") as session, self.assertRaisesRegex(ValueError, "Useful infographics"):
+            inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
+        session.assert_not_called()
+        content = yaml.safe_load(saved)
+        for change in ("stale", "dense", "missing_visual", "unsupported_icon"):
+            invalid = yaml.safe_load(saved)
+            if change == "stale":
+                invalid["analysis_approval_sha256"] = "old"
+            elif change == "dense":
+                invalid["sections"][0]["action"] = "Very long instructional content. " * 4
+            elif change == "missing_visual":
+                invalid["sections"][0].pop("visual")
+            else:
+                invalid["sections"][0]["visual"]["nodes"][0]["icon"] = "portrait"
+            path.write_text(yaml.safe_dump(invalid))
+            with patch("boto3.Session") as session, self.assertRaises(ValueError):
+                inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
+            session.assert_not_called()
+            self.assertFalse((analysis / "reports").exists())
+        path.write_bytes(saved)
+        preview = inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
+        content["sections"][0]["action"] = "Teach using a labelled worked example."
+        path.write_text(yaml.safe_dump(content))
+        changed = inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
+        self.assertNotEqual(preview["revision_token"], changed["revision_token"])
 
     def test_image_report_budget_and_consent_revision_reject_before_writes_or_aws(self):
         from handwriting_grader.advanced import create_advanced_report, inspect_image_report
@@ -2506,6 +2688,36 @@ class GradingTests(unittest.TestCase):
             inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
         session.assert_not_called()
         self.assertFalse((analysis / "reports").exists())
+
+    def test_active_sketch_reports_bind_only_local_aggregate_references(self):
+        from handwriting_grader.advanced import create_advanced_report, inspect_image_report
+        from test_bedrock_images import image_boundary, response, sketch_settings
+        from handwriting_grader.image_profiles import SKETCH_MODEL
+
+        grading, analysis, images = self.prepare_image_analysis()
+        images.write_text(yaml.safe_dump(sketch_settings(2)))
+        protected = {directory / name: file_hash(directory / name)
+                     for directory in (grading, analysis)
+                     for name in ("review.xlsx", "manifest.json", "approval.json")}
+        with patch("boto3.Session") as session:
+            preview = inspect_image_report(self.config, self.root, self.exam, image_model_config=images)
+            session.assert_not_called()
+        self.assertEqual(preview["model"], SKETCH_MODEL)
+        self.assertEqual(len(preview["reference_sha256"]), 2)
+        with image_boundary([response(), response()], sketch=True) as boundary:
+            report = create_advanced_report(
+                self.config, self.root, self.exam, infographics=True, image_model_config=images,
+                image_revision=preview["revision_token"])
+        manifest = json.loads((report / "manifest.json").read_text())
+        self.assertTrue(manifest["completed"])
+        for index, reference in enumerate(manifest["references"]):
+            self.assertEqual(file_hash(report / reference["path"]), preview["reference_sha256"][index])
+            body = json.loads(boundary.requests[index]["body"])
+            self.assertEqual(base64.b64decode(body["image"]), (report / reference["path"]).read_bytes())
+            self.assertNotIn("Alice", body["prompt"])
+            self.assertNotIn("001", body["prompt"])
+        self.assertEqual(len(Document(report / "teacher-report.docx").inline_shapes), 2)
+        self.assertEqual({path: file_hash(path) for path in protected}, protected)
 
     def test_image_report_mutation_aborts_before_next_call_preserving_incomplete_manifest(self):
         from handwriting_grader.advanced import create_advanced_report
@@ -2545,6 +2757,9 @@ class GradingTests(unittest.TestCase):
         self.assertFalse(manifest["completed"])
         self.assertEqual(manifest["failed_infographics"], ["infographic-001.png"])
         self.assertFalse((report / "teacher-report.docx").exists())
+        failure = json.loads((report / "failure.json").read_text())
+        self.assertIn("synthetic failure", failure["message"])
+        self.assertFalse(failure["retry_or_fallback"])
 
     def test_ai_analysis_uses_real_strands_and_records_reported_usage(self):
         from bedrock_test_support import converse_response, manual_test_prices, sdk_boundary

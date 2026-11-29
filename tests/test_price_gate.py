@@ -12,7 +12,8 @@ import yaml
 from handwriting_grader.bedrock_ai import BedrockClient
 from handwriting_grader.discovery import EMBEDDING_MODEL, IMAGE_MODEL
 from handwriting_grader.pricing import PriceVerificationError, RunPricingVerifier
-from tests.bedrock_test_support import ENDPOINT, MODEL, manual_test_prices
+from tests.bedrock_test_support import ENDPOINT, MODEL, kimi_profile_test_prices, manual_test_prices
+from handwriting_grader.profiles import KIMI_PROFILE
 
 
 class TestRunPricingGate(unittest.TestCase):
@@ -132,6 +133,37 @@ class TestRunPricingGate(unittest.TestCase):
         verifier.verify(ENDPOINT, MODEL)
         self.assertEqual(verifier.aws_options, {"region_name": "us-east-1", "profile_name": "school-grading"})
 
+    def test_disabled_native_cache_requires_explicit_evidence_and_matching_operation(self):
+        self.config["pricing"][MODEL].pop("cached")
+        self.save()
+        with self.assertRaises(PriceVerificationError):
+            self.verifier().verify(ENDPOINT, MODEL, prompt_caching=False)
+        self.config["pricing_sources"][MODEL]["prompt_caching"] = "disabled"
+        self.save()
+        verifier = self.verifier()
+        self.assertEqual(verifier.verify(ENDPOINT, MODEL, prompt_caching=False),
+                         {"input": 2, "output": 8})
+        self.assertEqual(verifier.checks[-1]["source"]["prompt_caching"], "disabled")
+        self.assertNotIn("cached", verifier.checks[-1]["rates"])
+        for operation in (None, True, 0, "disabled"):
+            with self.subTest(operation=operation), self.assertRaises(PriceVerificationError):
+                self.verifier().verify(ENDPOINT, MODEL, prompt_caching=operation)
+
+    def test_disabled_cache_never_relaxes_other_prices_or_provenance(self):
+        self.config["pricing_sources"][MODEL]["prompt_caching"] = "disabled"
+        for row in ({"input": 2}, {"output": 8}, {"input": None, "output": 8},
+                    {"input": 2, "output": False}, {"input": 2, "output": 8, "cached": 0}):
+            self.config["pricing"][MODEL] = row
+            self.save()
+            with self.subTest(row=row), self.assertRaises(PriceVerificationError):
+                self.verifier().verify(ENDPOINT, MODEL, prompt_caching=False)
+        self.config["pricing"][MODEL] = {"input": 2, "output": 8}
+        self.config["pricing_sources"][MODEL]["verified_at"] = (
+            self.now - timedelta(days=1)).isoformat()
+        self.save()
+        with self.assertRaisesRegex(PriceVerificationError, "today"):
+            self.verifier().verify(ENDPOINT, MODEL, prompt_caching=False)
+
     def test_embeddings_require_exact_model_input_only_rates_and_operation_kind(self):
         self.config = manual_test_prices({
             "amazon_bedrock": {"region": "us-east-1"}, "models": {"embedding": EMBEDDING_MODEL},
@@ -148,6 +180,56 @@ class TestRunPricingGate(unittest.TestCase):
         self.save()
         with self.assertRaises(PriceVerificationError):
             self.verifier().verify(ENDPOINT, EMBEDDING_MODEL, kind="embedding")
+
+    def test_kimi31_requires_full_implicit_cache_rates_and_exact_routing_evidence(self):
+        self.config = kimi_profile_test_prices()
+        self.config["pricing_sources"][KIMI_PROFILE]["verified_at"] = self.now.isoformat()
+        self.save()
+        rates = self.verifier().verify(ENDPOINT, KIMI_PROFILE, prompt_caching=False)
+        self.assertEqual(rates, {"input": 2, "cached": 0.1, "output": 8, "cache_write": 2.5})
+        changes = {
+            "base_model": "moonshotai.kimi-k3",
+            "inference_profile": "global.moonshotai.kimi-k3.1",
+            "destination_regions": ["us-east-1"],
+            "runtime": "bedrock-mantle", "service_tier": "flex",
+            "model_card": "https://example.test/pricing", "cache_write_ttl": "12h",
+            "deployment_type": "in-region", "prompt_caching": "disabled",
+        }
+        source = self.config["pricing_sources"][KIMI_PROFILE]
+        for key, value in changes.items():
+            old = source[key]
+            source[key] = value
+            self.save()
+            with self.subTest(key=key), self.assertRaises(PriceVerificationError):
+                self.verifier().verify(ENDPOINT, KIMI_PROFILE, prompt_caching=False)
+            source[key] = old
+        for key in ("input", "cached", "output", "cache_write"):
+            rate = self.config["pricing"][KIMI_PROFILE].pop(key)
+            self.save()
+            with self.subTest(missing=key), self.assertRaises(PriceVerificationError):
+                self.verifier().verify(ENDPOINT, KIMI_PROFILE, prompt_caching=False)
+            self.config["pricing"][KIMI_PROFILE][key] = rate
+
+    def test_kimi31_unreviewed_routes_block_before_any_aws_session(self):
+        for routing in (None, {"id": KIMI_PROFILE, "destination_regions": ["us-east-1"]},
+                        {"id": "global.moonshotai.kimi-k3.1",
+                         "destination_regions": ["us-east-1", "us-east-2", "us-west-2"]}):
+            self.config = kimi_profile_test_prices()
+            self.config["amazon_bedrock"]["inference_profile"] = routing
+            self.save()
+            with self.subTest(routing=routing), patch("boto3.Session") as session, \
+                    patch("strands.models.BedrockModel") as provider:
+                with self.assertRaises(PriceVerificationError):
+                    BedrockClient(ENDPOINT, pricing_config=self.path).generate_content(
+                        model=KIMI_PROFILE, contents="read")
+                session.assert_not_called()
+                provider.assert_not_called()
+        self.config = kimi_profile_test_prices()
+        self.config["amazon_bedrock"]["region"] = "us-east-2"
+        self.config["amazon_bedrock"].pop("endpoint")
+        self.save()
+        with self.assertRaises(PriceVerificationError):
+            self.verifier().verify(ENDPOINT.replace("us-east-1", "us-east-2"), KIMI_PROFILE)
 
     def answer_configuration(self):
         gateway = "https://school-search.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"

@@ -14,6 +14,7 @@ from pydantic import BaseModel, StrictInt, StrictStr
 from .regions import file_hash, validate_annotations, verify_run
 from .cache import CachedGrader, cache_directory, enabled_agents
 from .telemetry import get_active_tracker, get_thinking_config
+from .profiles import KIMI_PROFILE
 
 
 class SuggestedBox(BaseModel):
@@ -162,17 +163,28 @@ def generate_suggestions(config, config_dir, config_path, model_config_path, end
             def compute(img=image, pg_idx=index):
                 t0 = time.monotonic()
                 sug_config = {
-                    "temperature": 0, "max_output_tokens": 8192,
+                    "max_output_tokens": 8192,
                     "response_mime_type": "application/json", "response_schema": SuggestedBoxes,
                 }
+                if model != KIMI_PROFILE:
+                    sug_config["temperature"] = 0
                 think_cfg = get_thinking_config(model, is_reasoning=True)
                 if think_cfg:
                     sug_config["thinking_config"] = think_cfg
-                response = client.generate_content(
-                    model=model,
-                    contents=[prompt_text, ImagePart(data=img, mime_type="image/jpeg")],
-                    config=GenerationConfig(**sug_config),
-                )
+                try:
+                    response = client.generate_content(
+                        model=model,
+                        contents=[prompt_text, ImagePart(data=img, mime_type="image/jpeg")],
+                        config=GenerationConfig(**sug_config),
+                    )
+                except Exception as exc:
+                    tracker = get_active_tracker()
+                    if tracker is not None:
+                        tracker.record_failed_call(
+                            "suggest_regions", f"Template page {pg_idx + 1}", model, exc,
+                            time.monotonic() - t0,
+                        )
+                    raise
                 tracker = get_active_tracker()
                 if tracker is not None:
                     tracker.record_call(

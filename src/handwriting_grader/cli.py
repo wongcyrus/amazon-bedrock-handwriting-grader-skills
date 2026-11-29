@@ -168,11 +168,36 @@ def check_rubric_inputs(config, config_dir):
     return errors, paths
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description="Prepare a handwriting grading run.")
     commands = parser.add_subparsers(dest="command", required=True)
     preflight = commands.add_parser("preflight", help="Check exam inputs without making changes")
     preflight.add_argument("--exam", required=True, type=Path, help="Path to exam YAML")
+    capabilities = commands.add_parser("capabilities", help="Describe actual CLI commands and required flags without executing them")
+    capabilities.add_argument("--json", action="store_true")
+    guard = commands.add_parser("guard-tool", help="Read a Copilot hook event on stdin; opt-in skill-execution policy")
+    guard.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
+    lookup = commands.add_parser("lookup-prices", help="Read official AWS pricing with boto3 into new private evidence; never approve rates")
+    lookup.add_argument("--model-config", type=Path, required=True)
+    lookup.add_argument("--output", type=Path, required=True)
+    plan = commands.add_parser("workflow-plan", help="Inspect current gates, explicit choices and supported next steps offline")
+    plan.add_argument("--exam", type=Path, required=True)
+    plan.add_argument("--run")
+    plan.add_argument("--json", action="store_true")
+    choice = commands.add_parser("record-choice", help="Record an explicitly confirmed option decision, not approval or paid consent")
+    choice.add_argument("--exam", type=Path, required=True)
+    choice.add_argument("--run")
+    choice.add_argument("--option", required=True)
+    choice.add_argument("--selection", required=True)
+    choice.add_argument("--reason", required=True)
+    choice.add_argument("--confirm-choice", action="store_true")
+    index = commands.add_parser("build-index", help="Refresh only the private managed index section from current evidence and recorded choices")
+    index.add_argument("--exam", type=Path, required=True)
+    index.add_argument("--run")
+    content = commands.add_parser("prepare-infographic-content", help="Create an incomplete, approval-bound teaching-content scaffold offline")
+    content.add_argument("--exam", type=Path, required=True)
+    content.add_argument("--run")
+    content.add_argument("--output", type=Path, required=True)
     attendance_prepare = commands.add_parser("prepare-attendance", help="Prepare a private attendance review")
     attendance_prepare.add_argument("--exam", required=True, type=Path, help="Path to exam YAML")
     attendance_approve = commands.add_parser("approve-attendance", help="Approve the reviewed attendance list")
@@ -336,8 +361,11 @@ def main(argv=None):
     analysis_approve.add_argument("--confirm-reviewed", action="store_true", help="Confirm all feedback reviewed")
     advanced_report = commands.add_parser("advanced-report", help="Generate reviewed Word and PowerPoint reports")
     advanced_report.add_argument("--exam", required=True, type=Path, help="Path to exam YAML")
-    advanced_report.add_argument("--infographics", action="store_true",
-                                 help="Generate optional Stability AI images through Strands")
+    image_mode = advanced_report.add_mutually_exclusive_group()
+    image_mode.add_argument("--infographics", action="store_true",
+                            help="Generate optional Stability AI visuals through Strands, with local readable teaching diagrams")
+    image_mode.add_argument("--reuse-infographics", type=Path,
+                            help="Offline rebuild using hash-verified originals from a completed report in this analysis run")
     advanced_report.add_argument("--confirm-cost", action="store_true", help="Confirm paid infographic generation")
     advanced_report.add_argument("--image-model", default=None,
                                  help="Exact Stability model ID; must match the private image configuration")
@@ -345,6 +373,8 @@ def main(argv=None):
                                  help="Separate private image configuration with region, exact model and reviewed pricing")
     advanced_report.add_argument("--report-name", default="reports",
                                  help="New report folder under ai-analysis (default: reports; refuses overwrite)")
+    advanced_report.add_argument("--infographic-content", type=Path,
+                                 help="Source-bound teaching-diagram YAML (default: ai-analysis/infographic-content.yaml)")
     cost_report = commands.add_parser("cost-report", help="Generate or display token, model and cost breakdown")
     cost_report.add_argument("--exam", required=True, type=Path, help="Path to exam YAML")
     clean = commands.add_parser("clean", help="Safely archive (.zip) or purge output runs after human confirmation")
@@ -384,7 +414,52 @@ def main(argv=None):
     for selected in (resume, grade_review, grade_check, grade_approve, report, analytics, ai_analysis, analysis_approve,
                      advanced_report, cost_report, clean, email_preview, email_approve, email_send, moodle_exp):
         selected.add_argument("--run", help="Child run ID (default: original run)")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "capabilities":
+        from .skill_guard import capabilities
+        print(json.dumps(capabilities(parser), indent=2))
+        return 0
+    if args.command == "guard-tool":
+        from .skill_guard import hook_response
+        try:
+            print(json.dumps(hook_response(json.load(sys.stdin), parser, args.repo)))
+            return 0
+        except (ValueError, TypeError, KeyError) as exc:
+            print(json.dumps({"permissionDecision": "deny", "permissionDecisionReason": str(exc)}))
+            return 0
+    if args.command == "lookup-prices":
+        from .pricing import lookup_pricing
+        try:
+            print(json.dumps(lookup_pricing(args.model_config, args.output), indent=2))
+            return 0
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"Pricing lookup failed: {exc}", file=sys.stderr)
+            return 1
+    if args.command in ("workflow-plan", "record-choice", "build-index", "prepare-infographic-content"):
+        from .guidance import build_index, prepare_infographic_content, record_choice, workflow_plan
+        try:
+            path = args.exam.expanduser().resolve()
+            config = load_config(path)
+            if args.command == "workflow-plan":
+                print(json.dumps(workflow_plan(config, path.parent, path, run_id=args.run), indent=2))
+            elif args.command == "record-choice":
+                if not args.confirm_choice:
+                    raise ValueError("Obtain an explicit user decision before --confirm-choice; no choice recorded")
+                record_choice(config, path.parent, path, args.option, args.selection, args.reason, run_id=args.run)
+                print(f"Choice recorded; index: {build_index(config, path.parent, path, run_id=args.run)}")
+            elif args.command == "build-index":
+                print(build_index(config, path.parent, path, run_id=args.run).resolve().as_uri())
+            else:
+                print(prepare_infographic_content(config, path.parent, path, args.output, run_id=args.run))
+            return 0
+        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+            print(f"Workflow guidance failed: {exc}", file=sys.stderr)
+            return 1
     if args.command == "workflow-grade":
         args.command = "grade"
         args.orchestrator = "strands"
@@ -1259,15 +1334,30 @@ def main(argv=None):
         tracker = None
         image_info = None
         try:
+            if args.reuse_infographics is not None and args.confirm_cost:
+                raise ValueError("Offline --reuse-infographics cannot be combined with --confirm-cost")
             if args.infographics:
                 image_info = inspect_image_report(
                     config, path.parent, path, run_id=args.run, image_model=args.image_model,
-                    image_model_config=args.image_model_config, report_name=args.report_name)
+                    image_model_config=args.image_model_config, report_name=args.report_name,
+                    infographic_content=args.infographic_content)
                 print(f"Stability image target: {image_info['endpoint']}; model={image_info['model']}. "
                       f"Up to {image_info['request_count']} paid image requests transmit aggregate statistics "
                       "only. Generated images require human review.")
-                print("This opt-in model is LEGACY and scheduled for AWS retirement on 2027-05-09; "
-                      "regional access and third-party terms must already be reviewed.")
+                if image_info.get("reference_required"):
+                    print("ACTIVE Control Sketch: locally rendered aggregate-chart PNG references; "
+                          "us-east-1 entry, reviewed US destinations us-east-1/us-east-2/us-west-2. "
+                          "The live profile, lifecycle and access are checked before every request.")
+                else:
+                    print("This opt-in model is LEGACY and scheduled for AWS retirement on 2027-05-09. "
+                          "AWS may block accounts without model usage in the preceding 30 days; "
+                          "AVAILABLE metadata does not establish legacy eligibility.")
+                if "estimated_cost_usd" in image_info:
+                    print(f"Reviewed price: ${image_info['rates']['image']:.6f}/image; "
+                          f"estimated stage cost ${image_info['estimated_cost_usd']:.6f} USD.")
+                print("Review regional access and third-party terms before use. The CLI does not call "
+                      "agreement/subscription APIs; model use can still bind you to provider terms. "
+                      "No automatic retry or fallback is performed.")
                 if not args.confirm_cost:
                     print("No request sent. Obtain approval and rerun with --confirm-cost.", file=sys.stderr)
                     return 1
@@ -1276,7 +1366,9 @@ def main(argv=None):
             output = create_advanced_report(config, path.parent, path, run_id=args.run,
                                             report_name=args.report_name, infographics=args.infographics,
                                             image_model=args.image_model, image_model_config=args.image_model_config,
-                                            image_revision=image_info["revision_token"] if image_info else None)
+                                            image_revision=image_info["revision_token"] if image_info else None,
+                                            reuse_infographics=args.reuse_infographics,
+                                            infographic_content=args.infographic_content)
         except Exception as exc:
             if args.infographics:
                 print(f"Image reporting failed ({type(exc).__name__}); attempted requests may incur charges.",
@@ -1565,6 +1657,20 @@ def main(argv=None):
         try:
             model = load_model_settings(args.model_config)
             regions_root, manifest = verify_run(config, path.parent, path)
+            from .profiles import KIMI_DESTINATIONS, KIMI_PROFILE
+            if model == KIMI_PROFILE:
+                from .pricing import RunPricingVerifier
+                rates = RunPricingVerifier(args.model_config).verify(
+                    args.endpoint, model, prompt_caching=False)
+                print(
+                    f"US-only Kimi K3.1 Pro - Highspeed: entry=us-east-1; "
+                    f"destinations={', '.join(KIMI_DESTINATIONS)}. "
+                    f"Standard USD/million tokens: {rates}. Implicit caching remains enabled. "
+                    f"At most {len(manifest['pages'])} requests, 8192 output tokens each; "
+                    "default max reasoning, image-first single-turn Converse through Strands. "
+                    "Temperature is unsupported and omitted; service-default sampling applies. "
+                    "No automatic retries, repairs or fallback; incomplete/cache-usage omissions stay unpriced."
+                )
         except (OSError, ValueError, yaml.YAMLError) as exc:
             print(f"Cannot prepare Amazon Bedrock suggestions: {exc}", file=sys.stderr)
             return 1
@@ -1588,6 +1694,11 @@ def main(argv=None):
                 "requests already sent may have incurred charges.",
                 file=sys.stderr,
             )
+            diagnostics = regions_root / "telemetry" / "bedrock_failures.jsonl"
+            if diagnostics.is_file():
+                print(f"Private error details and request IDs: {diagnostics}", file=sys.stderr)
+            if tracker.traces:
+                tracker.write_cost_report(regions_root)
             return 1
         finally:
             set_active_tracker(None)
