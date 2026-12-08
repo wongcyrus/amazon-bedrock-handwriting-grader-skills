@@ -23,22 +23,29 @@ stages or applicable safety gates. Explain the required action or ask which
 supported route to use, such as rubric import versus extraction. If the user
 declines a required action or its cost, pause or stop; do not continue past it.
 
-For each unresolved add-on, use the available structured question tool:
-**"Proceed with [add-on] ([purpose]; offline/paid), or skip it?"**
-Wait for an explicit answer; do not preselect proceed or infer skip from silence,
-"next step", a default, an existing artifact or missing configuration.
-The planner's questions are readiness advice, not the complete task checklist;
-an omitted planner question does not waive this interaction requirement.
-On resume, an earlier add-on checkpoint without a recorded decision is still unresolved:
-offer it at the next safe boundary. For valid existing outputs, offer reuse as
-proceed; never rerun approved work just to fill the checklist.
+Use grouped add-on menus, not a skip question at every step. Announce and carry
+out required stages subject to their gates; ask a route question only when the
+supported route is genuinely unresolved, never whether to skip the stage.
+Offer extras together through the available structured question tool at four
+milestones: preparation (printing, attendance setup, fact-checking), before score
+review (grouping), after score approval (outputs), and finish (retention).
+Explain purpose, offline/paid status and prerequisites in the menu.
+Wait for an explicit menu response; do not preselect proceed or infer skip from
+silence, "next step", a default, an existing artifact or missing configuration.
+For multi-select menus, say "Select the extras you want; submitting declines the
+other listed extras." Only an explicit submission has that meaning.
+Reuse recorded decisions on resume; do not ask settled questions again or turn
+missed earlier extras into a mandatory catch-up questionnaire. Unresolved extras
+do not block unrelated core work or completion of a narrowly scoped request.
+For valid existing outputs, offer reuse; never rerun approved work for a checklist.
 
 Record each actual decision and reuse it on resume. A bulk "skip remaining tasks"
 applies only to listed selectable add-ons, never core stages or applicable gates.
-After listing exactly which add-ons it covers, record each explicit skip.
+After listing exactly which add-ons it covers, record the menu decisions once.
 Explain unmet prerequisites instead of silently dropping dependent tasks.
-Skipping AI feedback does not silently skip Word/PPT or infographics: explain
-the dependency and obtain a decision to skip those too or revisit AI feedback.
+If AI feedback is declined, mark dependent Word/PPT and infographics unavailable
+unless current approved analysis can be reused. Do not start a chain of extra
+skip questions or invent a teacher decision for blocked dependencies.
 Never skip required identity checks, human approvals or safety gates to continue.
 Selecting proceed is not paid consent, approval, email dispatch or deletion
 permission; all separate gates remain mandatory.
@@ -53,6 +60,11 @@ report only that stage complete; its prerequisites still cannot be bypassed.
 
 Reuse valid current evidence rather than repeating completed work; reuse is not
 skipping. These requirements apply to the requested stage and its dependencies.
+
+The overall pass rule defaults to **40% of the approved total marks, with equality
+passing (`>=`)**. State this default; do not make entering a threshold another
+mandatory question. An explicit exam pass policy overrides it; settle overrides
+before approvals. Per-question thresholds remain opt-in, not inferred.
 
 | Core stage | Required action |
 |---|---|
@@ -136,11 +148,11 @@ proactively in plain language; never wait for "what about embeddings?" or
 "how about image generation?". A technical capability list or configuration
 default is not an offered choice.
 
-At the start/resume, give a short roadmap of the required flow and available
-task decisions. At each relevant checkpoint, ask for an explicit choice
-using the available structured question tool. Explain purpose, offline/paid
-status, prerequisites and what changes; expand model/pricing details for a
-selected paid preview. Do not require the user to know commands or model IDs.
+At the start/resume, give a short roadmap of the required flow. Offer the rows
+together in the milestone menus above using the available structured question
+tool, not a questionnaire repeated per step. Explain purpose, offline/paid status,
+prerequisites and what changes; expand model/pricing details for a selected paid
+preview. Do not require the user to know commands or model IDs.
 
 | Selectable add-on | Required decision and checkpoint |
 |---|---|
@@ -164,7 +176,8 @@ change marks." And: "Would you like a text-only presentation or visual
 infographics showing concepts and teaching actions? New image generation
 costs extra; reusing verified existing images is offline."
 
-**Stop for unresolved task decisions; do not silently skip or enable them.**
+**Use grouped add-on menus; do not silently skip or enable them.**
+Defer unanswered extras without blocking unrelated core work.
 "Next step" is not a yes/no answer to an unoffered task. Offline/free execution
 still requires a decision, and the lexical default does not mean the user declined
 embeddings. Selecting AI analysis or Word/PPT does not select infographics.
@@ -185,8 +198,9 @@ or infer a decline from silence. A desired later-stage
 option can be selected now but must wait for its prerequisites.
 These are assistant interaction requirements, not a claim that the CLI
 implements an optional-choice wizard or records human approval. The planner
-emits questions; the assistant must ask them. Missing historical choices remain
-undecided; record only known explicit decisions, not guesses from artifacts.
+emits grouped milestone advice, not a list of blocking questions. Missing
+historical choices remain undecided; record only known explicit decisions,
+not guesses from artifacts or a mandatory catch-up questionnaire.
 For attendance and any task without a supported option, record the actual decision
 in the existing private session/index; never invent `record-choice` values.
 Missing configuration means blocked, not skipped or automatically not applicable.
@@ -453,8 +467,8 @@ and institutional/tool-permission controls remain necessary.
    when needed; no cloud setup is required for offline stages. Never rewrite a
    configuration bound to existing approvals. Discovery is optional control-plane
    metadata, not consent or inference validation.
-3. Obtain the required proceed-or-skip decision for printable
-   [answer sheets](references/answer-sheets.md), which can precede scans.
+3. Include printable [answer sheets](references/answer-sheets.md) in the
+   preparation menu, which can precede scans.
 4. Run `handwriting-grader preflight --exam /private/exam.yaml`.
    It is offline/read-only, not credential, model access, scan-order or approval
    verification. Review/approve configured attendance separately via
@@ -467,7 +481,7 @@ and institutional/tool-permission controls remain necessary.
 6. Read [grading](references/grading.md). Import structured XLSX with `import-rubric`,
    or preview/consent to DOCX `extract-rubric`. Teacher reviews every question,
    criterion and maximum, then `approve-rubric --confirm-reviewed`.
-   Obtain the cited verification proceed-or-skip decision before rubric approval.
+   Include cited verification in the preparation menu before rubric approval.
    `verify-rubric` previews without network; separately consent with
    `--confirm-cost` after reviewing Web Answer pricing. One WebAnswer MCP call per
    rubric question; the managed service internally performs multiple searches and

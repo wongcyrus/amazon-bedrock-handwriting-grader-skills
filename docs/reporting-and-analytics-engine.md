@@ -22,7 +22,7 @@ Invoked via `handwriting-grader report --exam exam.yaml [--run CHILD_RUN]`:
   usable with PDF integrity checks. They are not automatically renamed.
 - Each student's original scanned script is overlayed with teacher-approved question marks and total marks.
 - `output/reports/all.pdf`: Concatenates all individual grade slips in script order mapped to reviewed identities for print batching.
-- `output/reports/sampleOfN.pdf`: Ranked top/middle/bottom samples where cohort size permits; optional `sampleOfN_only_pass.pdf` requires explicit pass threshold/equality policy.
+- `output/reports/sampleOfN.pdf`: Ranked top/middle/bottom samples where cohort size permits; `sampleOfN_only_pass.pdf` uses the default >= 40% overall pass rule or an explicit exam policy when enough passing students are available.
 
 ---
 
@@ -33,7 +33,7 @@ A pure-Python offline computation engine (`analytics.py`) that makes zero networ
 ### 2.1 Statistical Calculations (`statistics.xlsx`)
 - Mean, Median, Standard Deviation, Interquartile Range (IQR), Minimum, and Maximum scores.
 - Per-question facility index (difficulty level) and discrimination index.
-- Pass rates and counts based on explicit `reporting.pass_mark` policy.
+- Overall/class pass rates and counts default to >= 40% of approved total marks. Explicit `reporting.pass_mark` and `reporting.passing_includes_equal` override the default together; per-question pass policies remain opt-in.
 
 ### 2.2 Question Box Plots (`question-boxplots-*.png`)
 - Generates publication-ready box plots using Matplotlib.

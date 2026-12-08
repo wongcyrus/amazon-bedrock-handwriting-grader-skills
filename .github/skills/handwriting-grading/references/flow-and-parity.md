@@ -15,15 +15,17 @@ separate scopes; the latter need explicit bounded authorization.
 
 The skill's [core stages](../SKILL.md#non-skippable-core-stages) and applicable
 safety gates are non-skippable. Only selectable add-ons in the
-[decision checklist](../SKILL.md#required-task-checklist) have required proceed-or-skip
-checkpoints. Show both categories on start/resume; never offer skip for required
+[decision checklist](../SKILL.md#required-task-checklist) belong in grouped add-on menus
+at preparation, before review, after approval and finish, not skip prompts per
+step. Reuse submitted menu decisions; defer unanswered extras without blocking
+unrelated core work. Show both categories on start/resume; never offer skip for required
 work. Silence, defaults and missing configuration are not add-on skips.
 Declining a required action pauses/stops the workflow, not its safety gates.
 
 Assume the teacher does not know the tasks exist. Present an upfront
-plain-language roadmap, then ask explicit select/skip choices at preparation,
-grouping before score review, outputs after score approval and visual-report
-selection after analysis approval. Explain **meaning-based grouping (embeddings)**
+plain-language roadmap, then offer the grouped milestone menus above. Reuse the
+output-menu selection after analysis approval, asking only missing report settings,
+not whether to skip again. Explain **meaning-based grouping (embeddings)**
 and **visual infographics** proactively, not only after the teacher asks.
 Record `undecided`, `selected`, `skipped`, or `not applicable` in existing private
 session/index guidance. Defaults and silence are not decisions; selection is
@@ -36,7 +38,9 @@ Settle the following prerequisites without re-asking known valid decisions:
 2. Combined scan, pages per script, shared layout and manually checked page order/
    completeness. Preflight cannot infer absences or prove page order.
 3. Rubric DOCX extraction or structured XLSX import, labels and maximum marks.
-4. Explicit overall/per-question pass thresholds and equality policies if wanted.
+4. State the default overall pass rule: >= 40% of approved total marks, without
+   rounding up. Ask only for a requested override, setting both absolute pass
+   mark and equality policy before approvals. Per-question thresholds are opt-in.
 5. Only when needed: answer-sheet DOCX, model configuration/AWS region/role profile,
    or email recipients/settings. Retrieve public pricing yourself using the
    official AWS Price List API first; do not ask the user to research rates.

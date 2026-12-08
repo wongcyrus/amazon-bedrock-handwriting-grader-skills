@@ -25,11 +25,14 @@ offer skip for these stages. If a required action is declined, pause or stop.
 Configured attendance and selected paid/analysis/email/cleanup stages retain
 their applicable non-skippable approval and consent gates.
 
-Only selectable add-ons have required proceed-or-skip checkpoints. Show the
-complete [add-on checklist](../SKILL.md#required-task-checklist) on start/resume,
-then stop for each unresolved decision. Do not equate missing configuration, silence, defaults
-or an omitted planner question with a skip. Explain blocked dependencies, record
-each explicit answer and reuse it; valid existing outputs can be reused.
+Use grouped add-on menus from the [add-on checklist](../SKILL.md#required-task-checklist):
+preparation extras, review aids, post-approval outputs, and retention at finish.
+Offer each milestone menu once, not a skip question per step. Explain that an
+explicit multi-select submission declines unselected listed extras; silence,
+defaults, missing configuration or an omitted question do not. Record decisions
+once and reuse them. Unanswered extras do not block unrelated mandatory work.
+Explain blocked dependencies without a chain of downstream skip questions.
+Planner `decision_groups` guide menus; `next_action` preserves required progress.
 Before reporting the workflow complete, core stages must be complete/current,
 never skipped; account for add-on decisions and pending work separately.
 
@@ -42,18 +45,19 @@ Missing standalone OCR/cross-check/diagnostic commands are gaps to disclose,
 not stages to invent. See the [reuse-first contract](../SKILL.md#reuse-first-execution-contract).
 
 Assume the user does not know the options exist. Give an upfront plain-language
-roadmap and ask explicit select/skip choices at the relevant checkpoints:
+roadmap and offer grouped add-on menus at the relevant milestones:
 preparation alternatives; **no/free word-overlap/paid meaning-based grouping
 (embeddings) before score review**; reports/statistics/AI feedback/Word/PPT/
 **visual infographics**/export/email/retention after score approval; and
-text-only versus illustrated reports after analysis approval. Selected
+text-only versus illustrated report modes in the same output menu. Selected
 infographics can wait for analysis approval; do not omit the option until then.
 Explain purpose, offline/paid status and prerequisites, not just command names.
 
 Never infer "skipped" from silence or a default, nor "selected" from "next step".
 Record `undecided`, `selected`, `skipped`, or `not applicable` in existing private
-session/index guidance and reuse valid decisions on resume. Stop at an unresolved
-choice. Free outputs also require an explicit proceed-or-skip decision. Selection
+session/index guidance and reuse valid decisions on resume. Defer unanswered
+extras without blocking unrelated core work. Free outputs also require an
+explicit menu decision. Selection
 is not paid consent, approval, email dispatch or deletion permission; existing gates still apply. This is an
 assistant interaction contract, not a new CLI choice wizard.
 Use `workflow-plan --exam /private/exam.yaml --json` to inspect current gates,
@@ -181,10 +185,10 @@ refused. These helpers add no automatic execution or new approval schema.
    IDs/names/raw answers. Review generated images and use a unique report name;
    precise text/infographic correctness is not guaranteed. Standard Word/PPT
    reports need no model configuration.
-   Ask for an explicit selection/skip, including visual infographics, before
+   Reuse the grouped output-menu selection, including visual infographics, before
    generating optional outputs. AI analysis or standard Word/PPT does not imply
-   infographic consent.    After analysis approval, ask text-only versus visual output if unresolved;
-   otherwise reuse the existing explicit choice without asking it again.
+   infographic consent. After analysis approval, clarify missing report settings
+   only; reuse the existing explicit choice without asking it again.
    Illustrated PPTs have one full-slide 16:9 infographic per section and no
    duplicate description slides. The model supplies text-free decoration;
    the CLI adds large teaching diagrams locally. A required source-bound content

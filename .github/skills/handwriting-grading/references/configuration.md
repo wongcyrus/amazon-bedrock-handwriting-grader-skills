@@ -15,7 +15,7 @@ directory, not the checkout. Never overwrite existing configuration or evidence.
 | `exam.model_config` | Private model file, relative to exam YAML or absolute |
 | `layout.pages_per_student` | Positive integer; compare PDF/present-roster count |
 | `layout.same_layout_for_all` | Explicitly confirmed shared-layout assumption |
-| `reporting.pass_mark`, `reporting.passing_includes_equal` | Both explicit before pass-only samples/statistics |
+| `reporting.pass_mark`, `reporting.passing_includes_equal` | Both absent/null defaults to passing at >= 40% of approved total marks, without rounding up. To override, set both an absolute mark and equality policy before approvals. |
 | `reporting.question_pass_marks`, `reporting.question_passing_includes_equal` | Both explicit for per-question pass statistics; thresholds are marks within question maxima |
 | `reporting.advanced_analysis` | Not an automatic paid-stage trigger |
 | `email.enabled` | Not permission to send; separate preview/approval/dispatch gates |

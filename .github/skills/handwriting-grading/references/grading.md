@@ -133,10 +133,11 @@
    user-approved `retry-grading`; never add blind retry loops. Retry is previewed and
    separately cost-consented, and preserves manual review history.
 
-3b. **Required grouping decision before review**:
-    This is a required proceed-or-skip checkpoint; stop for an explicit answer.
-    **Ask first:** no grouping, free word-overlap grouping, or paid meaning-based
-    grouping (embeddings). Explain that this helps human review but does not
+3b. **Review-aids menu before review**:
+    Use grouped add-on menus, not per-step skip prompts. Offer once, reusing any
+    recorded choice: no grouping, free word-overlap grouping, or paid meaning-based
+    grouping (embeddings). Unanswered extras do not waive or block mandatory
+    human score review. Explain that grouping helps human review but does not
     change or approve marks. A default is not the user's choice; do not wait
     for the teacher to know or request embeddings.
     `review-grading` provides local word-overlap grouping with no eager paid
@@ -249,9 +250,9 @@
    Exit status 1 means discrepancies or an input error; status 0 does not
    mean the teacher has reviewed or approved the work.
 5. After explicit approval in the editor or via `approve-grading --exam
-   /path/to/exam.yaml --confirm-reviewed`, resolve each required proceed-or-skip output decision and ask
-   the teacher to select or skip marked reports, statistics, AI feedback,
-   Word/PPT, visual infographics, Moodle export, email and retention.
+   /path/to/exam.yaml --confirm-reviewed`, offer one multi-select output menu:
+   marked reports, statistics, AI feedback, Word/PPT, visual infographics,
+   Moodle export and email. Offer retention at finish.
    The teacher may not know these features exist; do not list only command
    names or interpret "next step" as a selection. Infographics must be offered
    here even if their analysis-approval prerequisite is still pending.
@@ -263,12 +264,14 @@
    /path/to/exam.yaml`. It requires current approved scores and writes
    `analytics/statistics.xlsx` and question box-plot PNGs from reviewed marks;
    it makes no AI calls. Box plots use 1.5-IQR whiskers and show outliers,
-   with at most 20 questions per image. Pass counts and rates are blank unless
-   the corresponding overall or per-question pass settings were explicitly
-   configured. Per-question thresholds and equality behavior must be set
+   with at most 20 questions per image. Overall/class pass counts and rates
+   default to >= 40% of approved total marks; explicit exam policies override
+   that default. Per-question pass results remain blank without a policy.
+   Per-question thresholds and equality behavior must be set
    before approvals; see configuration.md.
-7. If **AI qualitative analysis** was explicitly selected at its required
-   proceed-or-skip checkpoint, preview
+7. Reuse the output-menu decisions; do not ask each again. If analysis is
+   declined, explain unavailable dependent reports without collecting more
+   skip answers. If **AI qualitative analysis** was explicitly selected, preview
    `ai-analysis --exam /private/exam.yaml --model-config /private/config.yaml
    --region us-east-1`. It sends student
    answers and costs money; add `--confirm-cost` only after consent. Review and

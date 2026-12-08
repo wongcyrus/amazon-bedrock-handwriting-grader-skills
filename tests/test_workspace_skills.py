@@ -20,7 +20,12 @@ class WorkspaceSkillTests(unittest.TestCase):
             "Core stages are mandatory and cannot be skipped.",
             "Do not offer skip for core stages or applicable safety gates.",
             "declines a required action or its cost, pause or stop",
-            "Wait for an explicit answer; do not preselect proceed",
+            "Use grouped add-on menus, not a skip question at every step.",
+            "Wait for an explicit menu response; do not preselect proceed",
+            "Only an explicit submission has that meaning.",
+            "do not ask settled questions again",
+            "Unresolved extras do not block unrelated core work",
+            "not a skip question",
             "a default, an existing artifact or missing configuration",
             "applies only to listed selectable add-ons, never core stages or applicable gates.",
             "Never skip required identity checks, human approvals or safety gates",
@@ -41,6 +46,9 @@ class WorkspaceSkillTests(unittest.TestCase):
         self.assertFalse(required_core - core_tasks)
         self.assertNotIn("or skip", core.lower())
         self.assertNotIn("Offering every task and obtaining a proceed-or-skip", text)
+        self.assertNotIn("For each unresolved add-on", text)
+        self.assertNotIn("Stop for unresolved", text)
+        self.assertNotIn("obtain a decision to skip those too", text)
         checklist = text.split("## Required task checklist", 1)[1].split("\n## ", 1)[0]
         tasks = set(re.findall(r"^\| ([^|]+?) \|", checklist, re.M))
         required = {
@@ -54,7 +62,9 @@ class WorkspaceSkillTests(unittest.TestCase):
         for name in ("workflow.md", "grading.md", "flow-and-parity.md"):
             with self.subTest(reference=name):
                 reference = (SKILL / "references" / name).read_text(encoding="utf-8")
-                self.assertIn("required proceed-or-skip", reference.lower())
+                self.assertIn("grouped add-on menus", reference.lower())
+                self.assertNotIn("required proceed-or-skip", reference.lower())
+                self.assertNotIn("stop for each unresolved", reference.lower())
                 if name != "grading.md":
                     self.assertIn("non-skippable", reference)
 
@@ -184,7 +194,7 @@ class WorkspaceSkillTests(unittest.TestCase):
             "visual infographics",
             "After analysis approval",
             "text-only presentation or visual infographics",
-            "Stop for unresolved task decisions",
+            "Use grouped add-on menus",
             "do not silently skip or enable them",
             "does not mean the user declined embeddings",
             "Word/PPT does not select infographics",
