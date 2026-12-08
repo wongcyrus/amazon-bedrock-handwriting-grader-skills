@@ -13,7 +13,14 @@ does not authorize rewriting it. Missing capabilities must be disclosed, not
 recreated in an inference script. Instruction changes and runtime repairs are
 separate scopes; the latter need explicit bounded authorization.
 
-Assume the teacher does not know optional features exist. Present an upfront
+The skill's [core stages](../SKILL.md#non-skippable-core-stages) and applicable
+safety gates are non-skippable. Only selectable add-ons in the
+[decision checklist](../SKILL.md#required-task-checklist) have required proceed-or-skip
+checkpoints. Show both categories on start/resume; never offer skip for required
+work. Silence, defaults and missing configuration are not add-on skips.
+Declining a required action pauses/stops the workflow, not its safety gates.
+
+Assume the teacher does not know the tasks exist. Present an upfront
 plain-language roadmap, then ask explicit select/skip choices at preparation,
 grouping before score review, outputs after score approval and visual-report
 selection after analysis approval. Explain **meaning-based grouping (embeddings)**
@@ -66,7 +73,7 @@ It is a guide, not proof of completion or approval.
 | Grading/moderation | Preview/consent to `grade`; draft results/checkpoints, manifest/review workbook only after valid completion |
 | Recovery | Preview/consent separately to supported resume/retry/batch recovery; preserve manual edits/checkpoints and recheck identity invariant |
 | Isolated regrade | Approved parent plus approved proposals, child `regrade`, fresh all-row child review; select downstream `--run CHILD` |
-| Optional grouping choice | Ask no grouping, free word matching in `review-grading`, or paid meaning-based embeddings via revision-bound `cluster-answers`; no automatic selection |
+| Required grouping decision | Ask no grouping, free word matching in `review-grading`, or paid meaning-based embeddings via revision-bound `cluster-answers`; no automatic selection |
 | Teacher score review | Compare every identity/image/answer/reason/mark; failed/flagged/corrected answers need manual marks |
 | `check-grading-review` | Private read-only discrepancy diagnostics; exit zero is not approval |
 | `approve-grading` | Explicit full human review, exact coverage/range checks and separate hash-bound record |

@@ -16,7 +16,22 @@ use existing error journals/read-only AWS metadata, not a custom paid probe.
 Do not invent commands or implement workarounds during a skill-only test.
 Explicitly authorized repository changes must be offline-tested separately.
 
-## Execution and choice checkpoints
+## Required stages and add-on decisions
+
+Follow the [non-skippable core stages](../SKILL.md#non-skippable-core-stages):
+input validation, rubric approval, region approval, the metadata identity gate,
+grading, and human score review/approval. Reuse valid current evidence; do not
+offer skip for these stages. If a required action is declined, pause or stop.
+Configured attendance and selected paid/analysis/email/cleanup stages retain
+their applicable non-skippable approval and consent gates.
+
+Only selectable add-ons have required proceed-or-skip checkpoints. Show the
+complete [add-on checklist](../SKILL.md#required-task-checklist) on start/resume,
+then stop for each unresolved decision. Do not equate missing configuration, silence, defaults
+or an omitted planner question with a skip. Explain blocked dependencies, record
+each explicit answer and reuse it; valid existing outputs can be reused.
+Before reporting the workflow complete, core stages must be complete/current,
+never skipped; account for add-on decisions and pending work separately.
 
 Run the existing skill, not a replacement. Before planning a stage, read its
 reference and CLI help, locate the existing handler/helpers, and reuse them.
@@ -38,8 +53,8 @@ Explain purpose, offline/paid status and prerequisites, not just command names.
 Never infer "skipped" from silence or a default, nor "selected" from "next step".
 Record `undecided`, `selected`, `skipped`, or `not applicable` in existing private
 session/index guidance and reuse valid decisions on resume. Stop at an unresolved
-choice. Free outputs remain optional. Selection is not paid consent, approval,
-email dispatch or deletion permission; existing gates still apply. This is an
+choice. Free outputs also require an explicit proceed-or-skip decision. Selection
+is not paid consent, approval, email dispatch or deletion permission; existing gates still apply. This is an
 assistant interaction contract, not a new CLI choice wizard.
 Use `workflow-plan --exam /private/exam.yaml --json` to inspect current gates,
 explicit choices and unresolved questions without writes or AWS sessions.
@@ -84,8 +99,8 @@ refused. These helpers add no automatic execution or new approval schema.
    `discover-models --region us-east-1` and
    `discover-bedrock --region us-east-1 [--profile existing]` are control-plane
    only, not inference, pricing, quota tests or permission to send work.
-2. **Prepare:** optional answer sheets can precede scans; inspect identities and
-   pagination. An explicit answer-sheet selection uses roster/template/output
+2. **Prepare:** ask proceed with answer sheets before scans, or skip; inspect
+   identities and pagination. An explicit answer-sheet selection uses roster/template/output
    validation before scan-dependent preflight; reuse complete current sheets,
    and preserve partial or stale sheets instead of overwriting them.
    `preflight` is offline/read-only. If attendance is configured, first

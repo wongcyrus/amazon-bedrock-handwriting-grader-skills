@@ -133,7 +133,8 @@
    user-approved `retry-grading`; never add blind retry loops. Retry is previewed and
    separately cost-consented, and preserves manual review history.
 
-3b. **Optional grouping before review**:
+3b. **Required grouping decision before review**:
+    This is a required proceed-or-skip checkpoint; stop for an explicit answer.
     **Ask first:** no grouping, free word-overlap grouping, or paid meaning-based
     grouping (embeddings). Explain that this helps human review but does not
     change or approve marks. A default is not the user's choice; do not wait
@@ -248,7 +249,7 @@
    Exit status 1 means discrepancies or an input error; status 0 does not
    mean the teacher has reviewed or approved the work.
 5. After explicit approval in the editor or via `approve-grading --exam
-   /path/to/exam.yaml --confirm-reviewed`, explain the optional outputs and ask
+   /path/to/exam.yaml --confirm-reviewed`, resolve each required proceed-or-skip output decision and ask
    the teacher to select or skip marked reports, statistics, AI feedback,
    Word/PPT, visual infographics, Moodle export, email and retention.
    The teacher may not know these features exist; do not list only command
@@ -266,7 +267,8 @@
    the corresponding overall or per-question pass settings were explicitly
    configured. Per-question thresholds and equality behavior must be set
    before approvals; see configuration.md.
-7. If optional **AI qualitative analysis** was selected, preview
+7. If **AI qualitative analysis** was explicitly selected at its required
+   proceed-or-skip checkpoint, preview
    `ai-analysis --exam /private/exam.yaml --model-config /private/config.yaml
    --region us-east-1`. It sends student
    answers and costs money; add `--confirm-cost` only after consent. Review and
