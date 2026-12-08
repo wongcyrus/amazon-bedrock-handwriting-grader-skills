@@ -98,6 +98,20 @@ class RegradingTests(unittest.TestCase):
         book.close()
         approve_grading(self.config, self.root, self.exam)
 
+    def test_batch_cache_aliases_reach_child_preview_and_manifest(self):
+        from handwriting_grader.regrading import inspect_regrade
+
+        models = self.root / "batch-cache-models.yaml"
+        settings = yaml.safe_load(self.models.read_text())
+        settings["caching"] = {"enabled": True, "agents": {
+            "one_pass_grading": True, "one_pass_metadata_ocr": True}}
+        models.write_text(yaml.safe_dump(settings))
+        args = (self.config, self.root, self.exam, "cached-child", None, "Q1", models, "endpoint", "v1")
+        expected = ["batch_grading", "batch_metadata_ocr"]
+        self.assertEqual(inspect_regrade(*args)["cache_agents"], expected)
+        target = regrade(*args, provider_factory=FakeGrader)
+        self.assertEqual(json.loads((target / "grading" / "manifest.json").read_text())["cache_agents"], expected)
+
     def review(self, path):
         book = load_workbook(path)
         for row, student in [(2, "001"), (3, "002")]:

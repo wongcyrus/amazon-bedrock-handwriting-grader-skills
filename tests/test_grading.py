@@ -261,6 +261,18 @@ class GradingTests(unittest.TestCase):
         return grade_exam(self.config, self.root, self.exam, self.models, "https://bedrock-runtime.us-east-1.amazonaws.com", "v1",
                           self.summary, provider_factory=provider)
 
+    def test_batch_cache_aliases_reach_preview_and_grading_manifest(self):
+        settings = yaml.safe_load(self.models.read_text())
+        settings["caching"] = {"enabled": True, "agents": {
+            "one_pass_grading": True, "one_pass_metadata_ocr": True}}
+        self.models.write_text(yaml.safe_dump(settings))
+        with redirect_stdout(io.StringIO()) as preview:
+            self.assertEqual(main(["grade", "--exam", str(self.exam), "--model-config", str(self.models)]), 1)
+        self.assertIn("Cache: ['batch_grading', 'batch_metadata_ocr']", preview.getvalue())
+        root = self.run_grading()
+        self.assertEqual(json.loads((root / "manifest.json").read_text())["cache_agents"],
+                         ["batch_grading", "batch_metadata_ocr"])
+
     def test_invalid_ids_checkpoint_all_metadata_before_any_answer_crop(self):
         from handwriting_grader.grading import StudentIDCheckFailed, crop_image
         for ids, pages in ((["", "002"], [1]), (["001", "999"], [3]), (["001", "001"], [1, 3])):

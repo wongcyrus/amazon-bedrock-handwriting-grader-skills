@@ -772,7 +772,7 @@ def main(argv=None):
             question_passing_policy(config, questions)
             models, _ = grading_models(args.model_config)
             cache_agents = [agent for agent in enabled_agents(args.model_config)
-                            if agent in {"ocr", "grading", "moderation"}]
+                            if agent in {"ocr", "grading", "moderation", "batch_grading", "batch_metadata_ocr"}]
             cache_path = (cache_directory(args.model_config, resolve_path(path.parent, config["exam"]["output_dir"]) / "grading")
                           if cache_agents else None)
             if grading_run_exists(

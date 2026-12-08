@@ -142,7 +142,7 @@ def private_parent_cache(path):
 def inspect_regrade(config, config_dir, config_path, run_id, parent_run, question,
                     model_config_path, endpoint, api_version, proposal_id=None, crop_proposal_id=None,
                     reuse_parent_cache=False):
-    from .cache import cache_directory, enabled_agents
+    from .cache import cache_directory, enabled_agents, normalize_agents
 
     if run_id is None:
         raise ValueError("A new run ID is required")
@@ -182,13 +182,13 @@ def inspect_regrade(config, config_dir, config_path, run_id, parent_run, questio
         crop_approval = file_hash(crop_root / "approval.json")
     models, model_hash = grading_models(Path(model_config_path))
     cache_agents = [agent for agent in enabled_agents(Path(model_config_path))
-                    if agent in {"ocr", "grading", "moderation"}]
+                    if agent in {"ocr", "grading", "moderation", "batch_grading", "batch_metadata_ocr"}]
     cache_root = cache_directory(Path(model_config_path), target / "grading") if cache_agents else None
     if reuse_parent_cache:
         parent_cache = parent[1].get("cache_root")
         parent_agents = parent[1].get("cache_agents")
         if (not cache_agents or not isinstance(parent_cache, str) or not isinstance(parent_agents, list)
-                or not set(cache_agents).intersection(parent_agents)):
+                or not set(cache_agents).intersection(normalize_agents(parent_agents))):
             raise ValueError("Parent cache reuse requires enabled compatible parent and child cache agents")
         cache_root = private_parent_cache(parent_cache)
     if file_hash(model_config_path) != model_hash:
@@ -206,6 +206,7 @@ def inspect_regrade(config, config_dir, config_path, run_id, parent_run, questio
 
 
 def validate_child_lineage(config, config_dir, config_path, run_id, manifest, seen):
+    from .cache import normalize_agents
     from .grade_review import read_approved_grading
 
     parent_run = manifest.get("parent_run")
@@ -230,7 +231,7 @@ def validate_child_lineage(config, config_dir, config_path, run_id, manifest, se
         manifest.get("cache_root") != parent[1].get("cache_root")
         or not isinstance(manifest.get("cache_agents"), list)
         or not isinstance(parent[1].get("cache_agents"), list)
-        or not set(manifest["cache_agents"]).intersection(parent[1]["cache_agents"])
+        or not set(normalize_agents(manifest["cache_agents"])).intersection(normalize_agents(parent[1]["cache_agents"]))
     ):
         raise ValueError("The parent cache reuse settings changed")
     rubric = run_directory(config, config_dir, run_id) / "rubric.xlsx"

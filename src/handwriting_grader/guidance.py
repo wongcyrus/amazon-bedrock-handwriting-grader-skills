@@ -181,20 +181,55 @@ def _artifact_status(directory, grading, analysis, root):
 
 def workflow_plan(config, config_dir, config_path, *, run_id=None):
     from .advanced import read_approved_analysis
-    from .attendance import approved_attendance
+    from .answer_sheets import prepare_inputs, verify_answer_sheets
+    from .attendance import approved_attendance, current_review, review_data
     from .cli import check_exam
     from .grade_review import read_approved_grading, verify_grading_run
-    from .grading import approved_inputs
+    from .grading import approved_inputs, grading_run_exists
     from .rubric import read_approved_rubric
 
     root = _root(config, config_dir, config_path, run_id)
     base = run_directory(config, config_dir)
     state = read_choices(root, config_path, run_id)
+    sheets_selected = run_id is None and state["choices"].get("answer-sheets", {}).get("value") == "yes"
+    sheets_exist = (base / "answer-sheets").exists() or (base / "answer-sheets").is_symlink()
+    sheets_valid, sheets_error = False, None
+    sheet_action = None
+    if run_id is None and (sheets_selected or sheets_exist):
+        sheets_valid, _, sheets_error = _verify(verify_answer_sheets, config, config_dir, config_path)
+        if sheets_selected and not sheets_valid:
+            if sheets_exist:
+                sheet_action = {"action": "Existing answer sheets are stale/partial/unverified; inspect preserved evidence, never overwrite",
+                                "reason": sheets_error}
+            else:
+                inputs_valid, _, sheets_error = _verify(prepare_inputs, config, config_dir, config_path)
+                sheet_action = ({"action": "Print selected answer sheets before scan-dependent preparation",
+                                 "command": ["handwriting-grader", "answer-sheets", "--exam", str(config_path)]}
+                                if inputs_valid else
+                                {"action": "Resolve answer sheet roster/template/output blockers", "reason": sheets_error})
     errors, _ = check_exam(config, config_dir)
     attendance, _, attendance_error = _verify(approved_attendance, config, config_dir, config_path)
+    attendance_action = None
+    if not attendance:
+        attendance_inputs, _, attendance_input_error = _verify(review_data, config, config_dir, config_path)
+        attendance_current, attendance_review, attendance_review_error = _verify(current_review, config, config_dir, config_path)
+        if not attendance_inputs:
+            attendance_action = {"action": "Resolve attendance input blockers", "reason": attendance_input_error}
+        elif attendance_current and not (attendance_review[0] / "approval.json").exists():
+            attendance_action = {"action": "Human attendance review; approve only after checking every student",
+                                 "command": ["handwriting-grader", "approve-attendance", "--exam", str(config_path)],
+                                 "additional_required_flags": ["--confirm-reviewed"]}
+        else:
+            attendance_action = {"action": "Prepare a new versioned attendance review; preserve any earlier evidence",
+                                 "command": ["handwriting-grader", "prepare-attendance", "--exam", str(config_path)],
+                                 "reason": attendance_review_error}
     rubric, _, rubric_error = _verify(read_approved_rubric, config, config_dir, config_path)
     regions, _, regions_error = _verify(approved_inputs, config, config_dir, config_path)
     graded, _, graded_error = _verify(verify_grading_run, config, config_dir, config_path, run_id=run_id)
+    resumable, _, resume_error = _verify(verify_grading_run, config, config_dir, config_path,
+                                       require_completed=False, run_id=run_id)
+    resumable = resumable and not any((root / "grading" / name).exists()
+                                    for name in ("review.xlsx", "approval.json", "processing.lock"))
     reviewed, _, review_error = _verify(read_approved_grading, config, config_dir, config_path, run_id=run_id)
     analysis, _, analysis_error = _verify(read_approved_analysis, config, config_dir, config_path, run_id=run_id)
     statuses = {
@@ -223,6 +258,8 @@ def workflow_plan(config, config_dir, config_path, *, run_id=None):
                     status = "failed" if (directory / "failure.json").exists() else "partial"
                 else:
                     status = "unverified feedback draft"
+            elif directory == base / "answer-sheets":
+                status = "source-current draft" if sheets_valid else "stale/partial/unverified"
             else:
                 status = _artifact_status(directory, reviewed, analysis, root)
         except (OSError, ValueError, KeyError, TypeError):
@@ -257,13 +294,14 @@ def workflow_plan(config, config_dir, config_path, *, run_id=None):
                        "choices": branches, "evidence": [str(path) for path in evidence.get(name, []) if path.exists()]})
     command = ["handwriting-grader"]
     suffix = ["--exam", str(Path(config_path).resolve())] + (["--run", run_id] if run_id else [])
-    if errors or not attendance:
+    if sheet_action is not None:
+        next_action = sheet_action
+    elif attendance_action is not None:
+        next_action = attendance_action
+    elif errors:
         next_action = {"action": "Resolve input/attendance blockers", "command": command + ["preflight", "--exam", str(config_path)]}
     elif questions:
         next_action = {"action": "Ask explicit option choices", "questions": questions}
-    elif state["choices"].get("answer-sheets", {}).get("value") == "yes" and not (base / "answer-sheets").exists():
-        next_action = {"action": "Print selected answer sheets; check the existing template configuration first",
-                       "command": command + ["answer-sheets", "--exam", str(config_path)]}
     elif rubric and state["choices"].get("fact-check", {}).get("value") == "yes" and not (base / "rubric" / "verification").exists():
         next_action = {"action": "Preview selected cited rubric fact-checking; separate pricing/data/cost consent required",
                        "command": command + ["verify-rubric", "--exam", str(config_path)]}
@@ -280,13 +318,17 @@ def workflow_plan(config, config_dir, config_path, *, run_id=None):
                 and not (base / "regions" / "ai_suggestions.json").exists()):
             step = "suggest-regions"
         next_action = {"action": "Prepare/review regions", "command": command + [step, "--exam", str(config_path)]}
-    elif not graded and run_id is not None and not (root / "grading").exists():
+    elif not graded and run_id is not None and not grading_run_exists(root / "grading"):
         next_action = {"action": "A new child requires explicit approved regrade proposals/lineage; never grade the original implicitly"}
     elif not graded:
-        step = "retry-grading" if run_id else "resume-grading" if (root / "grading").exists() else "grade"
-        next_action = {"action": "Inspect recovery support or preview grading; pricing/configuration and separate consent required",
-                       "command": command + [step] + suffix, "needs_model_config": step == "grade",
-                       "child_run_requires_existing_regrade_lineage": run_id is not None}
+        if grading_run_exists(root / "grading") and not resumable:
+            next_action = {"action": "Existing grading is not resumable; inspect preserved inputs, lineage, review and locks, never overwrite",
+                           "reason": resume_error or graded_error}
+        else:
+            step = "resume-grading" if resumable else "grade"
+            next_action = {"action": "Inspect recovery support or preview grading; pricing/configuration and separate consent required",
+                           "command": command + [step] + suffix, "needs_model_config": step == "grade",
+                           "child_run_requires_existing_regrade_lineage": run_id is not None}
     elif not reviewed:
         if state["choices"].get("grouping", {}).get("value") == "semantic":
             saved = (root / "grading" / "clusters.json").is_file()
@@ -328,7 +370,8 @@ def workflow_plan(config, config_dir, config_path, *, run_id=None):
             elif not (root / folder).exists():
                 actions.append({"action": "Run the selected output or paid preview",
                                 "command": command + [step] + suffix, "needs_model_config": step == "ai-analysis"})
-            elif any(Path(item["path"]) == root / folder and item["status"] != "source-current draft" for item in artifacts):
+            elif any(Path(item["path"]) == root / folder
+                     and item["status"] not in ("source-current draft", "human-approved feedback") for item in artifacts):
                 actions.append({"action": f"Existing {folder} is stale/partial/unverified; inspect preserved evidence, never overwrite"})
         if choices.get("email", {}).get("value") == "yes":
             if (root / "email" / "preview.json").exists():

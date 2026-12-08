@@ -1875,7 +1875,7 @@ def grade_exam(config, config_dir, config_path, model_config_path, endpoint, api
         raise ValueError("Grading student count does not match the approved attendance")
     models, model_hash = grading_models(model_config_path)
     cache_agents = [agent for agent in enabled_agents(Path(model_config_path))
-                    if agent in {"ocr", "grading", "moderation", "batch_grading"}]
+                    if agent in {"ocr", "grading", "moderation", "batch_grading", "batch_metadata_ocr"}]
     if file_hash(model_config_path) != model_hash:
         raise ValueError("Model configuration changed while loading")
     output = resolve_path(config_dir, config["exam"]["output_dir"])

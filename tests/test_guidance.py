@@ -8,10 +8,11 @@ from unittest.mock import patch
 
 import yaml
 import test_grading
+import test_answer_sheets
 
 from handwriting_grader.cli import build_parser, main
 from handwriting_grader.guidance import (
-    END, START, STAGES, build_index, prepare_infographic_content, record_choice, workflow_plan,
+    END, START, STAGES, OPTIONS, build_index, prepare_infographic_content, record_choice, workflow_plan,
 )
 from handwriting_grader.skill_guard import capabilities, guard_tool_call, hook_response
 from handwriting_grader.regions import file_hash
@@ -34,6 +35,113 @@ class GuidanceTests(unittest.TestCase):
         self.assertFalse(plan["next_action"]["command_is_complete"])
         self.assertFalse(plan["approval_or_cost_consent"])
         self.assertEqual(before, {path: file_hash(path) for path in self.root.rglob("*") if path.is_file()})
+
+    def answer_sheet_fixture(self):
+        fixture = test_answer_sheets.AnswerSheetTests("test_real_conversion_generates_personalized_pdfs_without_scan")
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        args = (fixture.config, fixture.root, fixture.exam)
+        record_choice(*args, "answer-sheets", "yes", "Teacher selected personalized answer sheets")
+        return fixture, args
+
+    def test_selected_answer_sheets_precede_scan_checks_but_validate_inputs_and_existing_output(self):
+        fixture, args = self.answer_sheet_fixture()
+        with patch("boto3.Session", side_effect=AssertionError("No cloud calls")):
+            action = workflow_plan(*args)["next_action"]
+        self.assertEqual(action["command"][1], "answer-sheets")
+        self.assertTrue(action["command_is_complete"])
+        template = fixture.root / "template.docx"
+        original = template.read_bytes()
+        template.unlink()
+        action = workflow_plan(*args)["next_action"]
+        self.assertNotIn("command", action)
+        self.assertIn("roster/template/output", action["action"])
+        template.write_bytes(original)
+        target = fixture.root / "output" / "answer-sheets"
+        target.mkdir()
+        evidence = target / "partial.pdf"
+        evidence.write_bytes(b"partial output")
+        action = workflow_plan(*args)["next_action"]
+        self.assertNotIn("command", action)
+        self.assertIn("never overwrite", action["action"])
+        self.assertEqual(evidence.read_bytes(), b"partial output")
+
+    def test_current_answer_sheets_are_reused_but_damaged_outputs_are_not(self):
+        from types import SimpleNamespace
+        from pypdf import PdfWriter
+        from handwriting_grader.answer_sheets import generate_answer_sheets
+
+        fixture, args = self.answer_sheet_fixture()
+
+        def convert(command, **kwargs):
+            output = Path(command[command.index("--outdir") + 1]) / (Path(command[-1]).stem + ".pdf")
+            with PdfWriter() as writer:
+                writer.add_blank_page(width=200, height=300)
+                writer.write(output)
+            return SimpleNamespace(returncode=0)
+
+        with patch("handwriting_grader.answer_sheets.shutil.which", return_value="/usr/bin/test-office"), \
+                patch("handwriting_grader.answer_sheets.subprocess.run", side_effect=convert):
+            target = generate_answer_sheets(*args)
+        plan = workflow_plan(*args)
+        self.assertEqual(plan["next_action"]["command"][1], "preflight")
+        self.assertEqual(next(item["status"] for item in plan["artifacts"] if item["path"] == str(target)),
+                         "source-current draft")
+        (target / "combined.pdf").write_bytes(b"damaged PDF")
+        self.assertNotIn("command", workflow_plan(*args)["next_action"])
+
+    def test_attendance_routes_prepare_review_approval_and_stale_review_separately(self):
+        from handwriting_grader.attendance import prepare_attendance, approve_attendance
+
+        self.fixture.config["exam"]["attendance"] = "attendance.csv"
+        (self.fixture.root / "attendance.csv").write_text("ID,STATUS\n001,present\n002,present\n")
+        self.fixture.exam.write_text(yaml.safe_dump(self.fixture.config))
+        self.assertEqual(workflow_plan(*self.args)["next_action"]["command"][1], "prepare-attendance")
+        first = prepare_attendance(*self.args).parent
+        action = workflow_plan(*self.args)["next_action"]
+        self.assertEqual(action["command"][1], "approve-attendance")
+        self.assertIn("--confirm-reviewed", action["missing_flags"])
+        (first / "attendance_review.xlsx").write_bytes(b"invalid workbook")
+        self.assertEqual(workflow_plan(*self.args)["next_action"]["command"][1], "prepare-attendance")
+        second = prepare_attendance(*self.args).parent
+        self.assertNotEqual(first, second)
+        approve_attendance(*self.args)
+        self.assertNotIn("attendance", workflow_plan(*self.args)["next_action"].get("command", ["", ""])[1])
+        self.assertTrue(first.exists())
+
+    def test_incomplete_child_resumes_with_run_and_invalid_lineage_is_not_retried(self):
+        from handwriting_grader.regrading import regrade
+
+        grading = self.fixture.run_grading()
+        self.fixture.fill_review(grading / "review.xlsx")
+        test_grading.approve_grading(*self.args)
+
+        class Interrupted(test_grading.FakeGrader):
+            calls = 0
+
+            def grade(self, question, answer="", image=None):
+                type(self).calls += 1
+                if self.calls == 2:
+                    raise KeyboardInterrupt()
+                return super().grade(question, answer, image)
+
+        with self.assertRaises(KeyboardInterrupt):
+            regrade(*self.args, "interrupted", None, "Q1", self.fixture.models, "endpoint", "v1",
+                    provider_factory=Interrupted)
+        action = workflow_plan(*self.args, run_id="interrupted")["next_action"]
+        self.assertEqual(action["command"][1], "resume-grading")
+        self.assertEqual(action["command"][-2:], ["--run", "interrupted"])
+        (self.root / "runs" / "interrupted" / "grading" / "manifest.json").write_text("{}")
+        self.assertNotIn("command", workflow_plan(*self.args, run_id="interrupted")["next_action"])
+
+    def test_selected_current_approved_analysis_is_not_reported_stale(self):
+        self.fixture.prepare_image_analysis()
+        for option in OPTIONS:
+            selection = "yes" if option == "ai-analysis" else "not-applicable"
+            record_choice(*self.args, option, selection, "Teacher explicitly selected downstream choices")
+        plan = workflow_plan(*self.args)
+        self.assertEqual(next(stage["status"] for stage in plan["stages"] if stage["id"] == "analysis"), "complete")
+        self.assertEqual(plan["next_action"]["available"], [])
 
     def test_explicit_choices_are_persistent_idempotent_and_not_approval(self):
         record_choice(*self.args, "grouping", "semantic", "Teacher explicitly chose meaning-based grouping")

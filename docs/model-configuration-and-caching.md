@@ -50,6 +50,10 @@ These are **exact Amazon Bedrock model IDs**, never deployment aliases.
 There is no alias-to-family mapping or provider-family version eligibility policy.
 `one_pass_metadata_ocr` / `one_pass_grading` are legacy batch-stage key aliases,
 not alternate providers.
+The same aliases are accepted under `caching.agents` and normalize to
+`batch_metadata_ocr` / `batch_grading` in previews and new run manifests.
+Without batch-specific cache flags, batch calls retain the `ocr` / `grading`
+cache fallback when those generic flags are enabled.
 
 | Model ID | Intended role and limits |
 |---|---|

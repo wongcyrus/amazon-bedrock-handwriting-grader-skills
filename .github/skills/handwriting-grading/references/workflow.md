@@ -85,8 +85,13 @@ refused. These helpers add no automatic execution or new approval schema.
    `discover-bedrock --region us-east-1 [--profile existing]` are control-plane
    only, not inference, pricing, quota tests or permission to send work.
 2. **Prepare:** optional answer sheets can precede scans; inspect identities and
-   pagination. `preflight` is offline/read-only. Review complete attendance and
-   approve separately if configured. Confirm shared layout, scan order and paths.
+   pagination. An explicit answer-sheet selection uses roster/template/output
+   validation before scan-dependent preflight; reuse complete current sheets,
+   and preserve partial or stale sheets instead of overwriting them.
+   `preflight` is offline/read-only. If attendance is configured, first
+   `prepare-attendance`, then review every student and `approve-attendance
+   --confirm-reviewed`. Stale reviews need a new preserved version, not approval
+   of stale evidence. Confirm shared layout, scan order and paths.
    No scan-marker stage, heuristic orientation/order check or automatic alignment.
    Preserve images byte-for-byte; never automatically rotate/reorder or regenerate
    evidence. Source corrections need fresh preparation/review/approvals in a new
@@ -132,6 +137,8 @@ refused. These helpers add no automatic execution or new approval schema.
    diagrams. Roster assistance and blank filtering are fallible.
    Disclose failures and offer manual marking, quota investigation or separately
    previewed/consented targeted resume/retry/regrade; never blind retry loops.
+   A valid interrupted child uses `resume-grading --run CHILD`, not
+   `retry-grading`; invalid lineage, existing review or locks need inspection.
 8. **Grouping/review:** lexical grouping is offline. Inspect every identity,
    transcription, image, reasoning, flag and mark. Corrected/failed/flagged answers
    need manual marks. Saved edits and similarity suggestions are not approval.

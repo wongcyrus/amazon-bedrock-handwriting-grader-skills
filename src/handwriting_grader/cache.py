@@ -19,6 +19,11 @@ def invoke_ocr(provider, image, field, candidates=None):
     return provider.ocr(image, field, candidates=candidates)
 
 
+def normalize_agents(agents):
+    aliases = {"one_pass_grading": "batch_grading", "one_pass_metadata_ocr": "batch_metadata_ocr"}
+    return list(dict.fromkeys(aliases.get(agent, agent) for agent in agents))
+
+
 def enabled_agents(model_config_path):
     with model_config_path.open(encoding="utf-8") as file:
         settings = yaml.safe_load(file)
@@ -43,7 +48,7 @@ def enabled_agents(model_config_path):
     )
     if any(key in agents and type(agents[key]) is not bool for key in names):
         raise ValueError("Per-agent cache settings must be booleans")
-    return [key for key in names if enabled and agents.get(key, False)]
+    return normalize_agents(key for key in names if enabled and agents.get(key, False))
 
 
 def cache_directory(model_config_path, run_root):
@@ -89,8 +94,12 @@ class CachedGrader:
     def __init__(self, provider, root, agents, models, endpoint, api_version, *, source_files=None):
         self.provider = provider
         self.root = root
-        self.agents = set(agents)
-        self.models = models
+        self.agents = set(normalize_agents(agents))
+        self.models = dict(models)
+        for alias, canonical in (("one_pass_grading", "batch_grading"),
+                                 ("one_pass_metadata_ocr", "batch_metadata_ocr")):
+            if alias in models:
+                self.models.setdefault(canonical, models[alias])
         self.endpoint = endpoint
         self.api_version = api_version
         self.code_sha256 = [file_hash(Path(__file__)), file_hash(Path(__file__).with_name("bedrock_ai.py"))] + [
@@ -218,7 +227,7 @@ class CachedGrader:
                 return list(resp.values())
             return list(resp)
 
-        kind = "batch_metadata_ocr" if ("batch_metadata_ocr" in self.agents or "one_pass_metadata_ocr" in self.agents) else "ocr"
+        kind = "batch_metadata_ocr" if "batch_metadata_ocr" in self.agents else "ocr"
         items_res = self.call(kind, payload, compute, validate)
         return MetadataBatchResponse(students=[StudentMetadataItem(**s) for s in items_res])
 
@@ -259,6 +268,6 @@ class CachedGrader:
                 return list(resp.values())
             return list(resp)
 
-        kind = "batch_grading" if ("batch_grading" in self.agents or "one_pass_grading" in self.agents) else "grading"
+        kind = "batch_grading" if "batch_grading" in self.agents else "grading"
         items = self.call(kind, payload, compute, validate)
         return QuestionBatchGradeResponse(grades=[StudentBatchGradeItem(**item) for item in items])

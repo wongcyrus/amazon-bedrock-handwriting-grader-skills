@@ -1,5 +1,6 @@
 """Create personalized answer sheets from a roster and a DOCX template."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from docx import Document
 from docx.oxml.ns import qn
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from pypdf import PdfReader, PdfWriter
 
 from .grade_review import roster_ids
@@ -157,6 +158,46 @@ def prepare_inputs(config, config_dir, config_path):
     if file_hash(source) != source_hash or file_hash(template) != template_hash:
         raise ValueError("Roster or template changed during validation")
     return source, template, output, roster, source_hash, template_hash
+
+
+def verify_answer_sheets(config, config_dir, config_path):
+    _, _, output, roster, source_hash, template_hash = prepare_inputs(config, config_dir, config_path)
+    target = output / "answer-sheets"
+    if target.is_symlink() or (target / "pdfs").is_symlink():
+        raise ValueError("Answer sheet outputs cannot be symlinks")
+    with (target / "manifest.json").open(encoding="utf-8") as file:
+        manifest = json.load(file)
+    pages = manifest.get("pages_per_student")
+    configured_pages = (config.get("layout") or {}).get("pages_per_student")
+    if (manifest.get("version") != 1 or manifest.get("completed") is not True
+            or manifest.get("students") != len(roster)
+            or manifest.get("roster_sha256") != source_hash
+            or manifest.get("template_sha256") != template_hash
+            or manifest.get("config_sha256") != config_hash(config)
+            or type(pages) is not int or pages < 1
+            or (configured_pages is not None and configured_pages != pages)):
+        raise ValueError("Answer sheets are incomplete or their inputs changed")
+    expected_rows = [("ID", "NAME", "CLASS", "PDF", "First combined page", "Pages")]
+    for number, (student_id, fields) in enumerate(roster.items(), start=1):
+        name = f"pdfs/student-{number:05d}.pdf"
+        path = target / name
+        if path.is_symlink() or len(PdfReader(path).pages) != pages:
+            raise ValueError("An answer sheet PDF is invalid")
+        expected_rows.append((student_id, fields["name"], fields["class"], name, (number - 1) * pages + 1, pages))
+    for name in ("combined.pdf", "students.xlsx", "manifest.json"):
+        if (target / name).is_symlink():
+            raise ValueError("Answer sheet outputs cannot be symlinks")
+    if len(PdfReader(target / "combined.pdf").pages) != pages * len(roster):
+        raise ValueError("Combined answer sheet page count is incorrect")
+    workbook = load_workbook(target / "students.xlsx", read_only=True, data_only=False)
+    try:
+        if ("Students" not in workbook.sheetnames
+                or list(workbook["Students"].values) != expected_rows
+                or any(cell.data_type == "f" for row in workbook["Students"] for cell in row)):
+            raise ValueError("Answer sheet student index is invalid")
+    finally:
+        workbook.close()
+    return target
 
 
 def generate_answer_sheets(config, config_dir, config_path):

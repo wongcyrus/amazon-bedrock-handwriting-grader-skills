@@ -29,6 +29,50 @@ class Provider:
 
 
 class CacheTests(unittest.TestCase):
+    def test_batch_aliases_and_generic_fallback_reuse_validated_cache(self):
+        class BatchProvider:
+            def __init__(self):
+                self.calls = []
+
+            def grade_question_batch(self, question, items):
+                self.calls.append("grading")
+                return {"grades": [{"script_index": item["script_index"], "answer": "Answer", "mark": 1,
+                                    "similarity_score": 0.5, "reasoning": "Reason"} for item in items]}
+
+            def ocr_metadata_batch(self, items, fields, roster_list=None):
+                self.calls.append("metadata")
+                return {"students": [{"script_index": item["script_index"], "id_ocr": "001"} for item in items]}
+
+        for names, expected in (
+            (["one_pass_grading", "one_pass_metadata_ocr"], ["batch_grading", "batch_metadata_ocr"]),
+            (["batch_grading", "batch_metadata_ocr"], ["batch_grading", "batch_metadata_ocr"]),
+            (["grading", "ocr"], ["ocr", "grading"]),
+        ):
+            with self.subTest(agents=names), tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+                root = Path(temporary)
+                config = root / "models.yaml"
+                config.write_text(yaml.safe_dump({"caching": {"enabled": True,
+                                                               "agents": dict.fromkeys(names, True)}}))
+                agents = enabled_agents(config)
+                self.assertEqual(agents, expected)
+                models = dict.fromkeys(names, "model")
+                provider = BatchProvider()
+                question = {"question_number": "1", "question_text": "Q", "marking_scheme": "S", "marks": 2}
+                items = [{"script_index": 0, "image": b"image", "crops": {"ID": b"identity"}}]
+                cached = CachedGrader(provider, root / "cache", agents, models, "endpoint", "v1")
+                for _ in range(2):
+                    self.assertEqual(cached.grade_question_batch(question, items).grades[0].mark, 1)
+                    self.assertEqual(cached.ocr_metadata_batch(items, fields=["ID"]).students[0].id_ocr, "001")
+                resumed_provider = BatchProvider()
+                resumed = CachedGrader(resumed_provider, root / "cache", names, models, "endpoint", "v1")
+                resumed.grade_question_batch(question, items)
+                resumed.ocr_metadata_batch(items, fields=["ID"])
+                self.assertEqual(provider.calls, ["grading", "metadata"])
+                self.assertEqual(resumed_provider.calls, [])
+                items[0]["image"] = b"changed"
+                resumed.grade_question_batch(question, items)
+                self.assertEqual(resumed_provider.calls, ["grading"])
+
     def test_provider_errors_do_not_trigger_duplicate_requests(self):
         class FailingProvider:
             def __init__(self):
