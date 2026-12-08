@@ -85,7 +85,8 @@ See [optional configuration/pricing](model-configuration-and-caching.md#embeddin
 After approved regions, ALL-script metadata must pass complete, unique exact
 PRESENT-roster ID coverage before answers; every recovery rechecks the invariant,
 using current approved parent identity lineage and fresh review for child runs.
-No automatic scan alignment/orientation/order heuristics are introduced.
+Before provider calls, bounded offline scanner registration stops on uncertainty
+and preserves hash-bound raw and registered pages. It is not an orientation/order check.
 Local browser servers use loopback
 networking; keep their bearer-token URLs private. Shared caches and archives retain
 sensitive data with no automatic retention policy.

@@ -6,7 +6,7 @@ This document details the technical design and runtime architecture of Amazon Be
 
 1. **Self-Contained Portability**: Every exam or assignment directory must be 100% self-contained and operable without needing to run inside the repository root.
 2. **Zero System Dependencies for PDF Rasterization**: PDF page rendering must run purely in Python without requiring OS-level package managers (`apt-get install poppler-utils`, `brew install poppler`, or `winget install poppler`).
-3. **Sub-Pixel Dimensional Determinism**: Page rasterization dimensions `(width, height)` must match exactly across all platforms and align with teacher-approved bounding-box pixel layouts down to the pixel.
+3. **Bounded Registration**: Approved reference dimensions define crop coordinates; compatible scans are registered offline before grading.
 4. **Standard Cross-Platform Archival**: Backups must use standard ZIP compression compatible natively with Windows File Explorer, macOS Finder, and Linux without third-party tools.
 
 ---
@@ -49,11 +49,10 @@ Historically, PDF-to-image conversion required calling Poppler's external `pdfto
 - macOS (`x86_64`, Apple Silicon `arm64`)
 
 ### 3.2 Dimension Parity Verification
-The pipeline enforces strict dimension matching:
-```python
-if image.size != (layout["width"], layout["height"]):
-    raise ValueError("A scanned page has different dimensions from its approved layout")
-```
+Approved references must match their recorded dimensions. Before provider calls,
+compatible scans are normalized and registered to that canvas within bounded size,
+shift, rotation and scale limits. Insufficient landmarks or agreement stops grading.
+Raw and registered pages and their hash-bound evidence are preserved.
 At 200 DPI (`scale = 200 / 72.0`), dimensions depend on page geometry and renderer.
 Verify rendered dimensions against approved layouts; do not infer identical
 output from a prior provider's sample PDF. Original student/example documents

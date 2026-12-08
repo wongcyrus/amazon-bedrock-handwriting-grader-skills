@@ -78,8 +78,10 @@ recovery. Never write blind retry loops or bypass content filtering.
 Generate offline `cost-report`, disclosing missing usage/pricing and unlogged
 retry/failed-response limits. AWS billing is authoritative.
 
-Preserve rendered images byte-for-byte; no automatic alignment, rotation,
-reordering or heuristic scan check. Source corrections need fresh preparation,
+Before provider calls, bounded offline registration corrects confident scanner
+translation, rotation and scale against approved pages; uncertain pages stop with
+page/script details. Preserve raw and registered pages and hash-bound evidence;
+never reorder scans or infer their completeness. Source corrections need fresh preparation,
 review and approvals in a new output directory, never silent regeneration.
 
 ## Human review and downstream gates

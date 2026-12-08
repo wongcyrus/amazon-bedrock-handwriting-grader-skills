@@ -57,7 +57,8 @@ are guidance, not executable enforcement.
   validate current approved parent identity lineage and require fresh review.
 - Failed IDs retain incomplete checkpoints/private source-page diagnostics, not
   completed review workbooks. A diagnostic pass is not approval.
-- No automatic scan alignment, rotation/reordering or orientation/order heuristic.
+- Bounded offline scanner registration fails closed on uncertain pages before
+  provider calls; raw and registered evidence is retained. No order heuristic.
 - Synchronous batches are capped at 20 images (six three-field metadata scripts);
   payload/context/output/quota limits can still fail.
 - Optional exact Titan V2 embeddings require bounded input/options, input-only

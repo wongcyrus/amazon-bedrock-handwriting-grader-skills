@@ -111,9 +111,10 @@ refused. These helpers add no automatic execution or new approval schema.
    `prepare-attendance`, then review every student and `approve-attendance
    --confirm-reviewed`. Stale reviews need a new preserved version, not approval
    of stale evidence. Confirm shared layout, scan order and paths.
-   No scan-marker stage, heuristic orientation/order check or automatic alignment.
-   Preserve images byte-for-byte; never automatically rotate/reorder or regenerate
-   evidence. Source corrections need fresh preparation/review/approvals in a new
+   No scan-marker stage or heuristic orientation/order check. Bounded offline scanner
+   registration runs before provider calls and stops on uncertainty with page/script
+   details. Preserve raw and registered images and evidence; never reorder or
+   regenerate evidence. Source corrections need fresh preparation/review/approvals in a new
    output directory.
 3. **Rubric:** import XLSX or preview/consent to paid DOCX extraction. Teacher
    checks all questions/criteria/maxima then explicitly approves. Optional

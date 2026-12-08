@@ -343,8 +343,9 @@ and obtain consent before adding `--confirm-cost`. In-flight requests can
 repeat and be billed; completed failures still need manual review. Older
 checkpoints and runs with existing review workbooks cannot be resumed.
 Source changes require a fresh output directory, preparation, review and approvals.
-Newly rendered images remain byte-for-byte unchanged; no automatic alignment,
-rotation, reordering or silent regeneration of approval-bound evidence.
+Bounded offline scanner registration runs before provider calls; uncertain pages
+stop with page/script details. Preserve raw and registered images and hash-bound
+evidence; do not reorder or silently regenerate approval-bound evidence.
 Investigate any stale `processing.lock` and never remove a live lock.
 Optional OCR/grading/moderation, annotation, rubric-extraction and analytics
 caches contain sensitive data.

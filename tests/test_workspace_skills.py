@@ -268,7 +268,8 @@ class WorkspaceSkillTests(unittest.TestCase):
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, gate.replace("**", ""))
-        self.assertIn("never rotate or reorder automatically", text)
+        self.assertIn("bounded offline scanner registration", text)
+        self.assertIn("never reorder scans", text)
         self.assertIn("not silent regeneration", text)
 
     def test_optional_images_are_adapter_limited_and_explicitly_consented(self):

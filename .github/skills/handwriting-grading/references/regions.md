@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Successful offline preflight for input validation. There is no required
-  scan-marker stage, heuristic orientation/order check or automatic alignment.
+  scan-marker stage or heuristic orientation/order check.
 - **Approved rubric (`output_dir/rubric/rubric.xlsx` + `approval.json`)**: Always extract/import
   and approve the rubric (`approve-rubric --confirm-reviewed`) before running `suggest-regions`
   so the Strands Amazon Bedrock request includes the finalized question IDs; teachers still check coverage.
@@ -85,10 +85,28 @@ Do not silently substitute locally measured boxes for genuine model suggestions.
 
 ## Scan and crop review
 
-Review the first script's orientation and page order when approving regions.
-Newly rendered grading images are preserved byte-for-byte: no automatic rotation,
-reordering or alignment. Basic input, page-count, dimension and approval validation
-remains; these checks do not prove all scans are complete or correctly ordered.
+New-run grading uses bounded offline four-quadrant FFT registration to align
+rendered copies to the approved layout before cropping or provider calls. At least
+three reliable landmarks must agree; conflicting landmarks, insufficient agreement
+or other uncertainty stop with exact PDF page/script numbers. Sparse, blank or
+faint pages also stop when they lack enough reliable landmarks, even if filtered
+ink maps are identical. There is no automatic page flipping, reordering or
+perspective correction.
+
+Canvas normalization is bounded to output/input scale factors 0.9–1.1 with at
+most 1% relative aspect-ratio difference. Additional content scale is limited to
+0.90–1.10, rotation to 5 degrees and translation to the smaller of 150 pixels or
+10% of the shorter page side. Out-of-bounds or uncertain pages require source
+inspection, not blind stretching or another paid request. Alignment cannot recover
+clipped data or establish scan completeness, order or identity. Review the first
+script's orientation and page order when approving regions.
+
+The source PDF and approved region images remain unchanged. Each new run preserves
+raw rendered pages in `grading/original-images/`, registered copies in
+`grading/images/`, and per-page transformations, confidence and hashes in
+`grading/scanner-alignment.json`. Review and recovery validate this hash-bound
+evidence. Retries and child regrading reuse saved images and child lineage retains
+the parent evidence; existing runs are never silently realigned.
 
 After region confirmation, extract all students' ID/CLASS/NAME metadata before
 scanning or grading any answers. IDs must be nonempty, unique and exactly cover

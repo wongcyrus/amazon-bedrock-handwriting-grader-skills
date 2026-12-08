@@ -473,9 +473,10 @@ and institutional/tool-permission controls remain necessary.
    It is offline/read-only, not credential, model access, scan-order or approval
    verification. Review/approve configured attendance separately via
    [attendance](references/attendance.md).
-5. There is **no required scan-marker stage, heuristic orientation/order check
-   or automatic alignment**. Preserve rendered images byte-for-byte; never rotate
-   or reorder automatically. Source corrections need a fresh output directory,
+5. There is **no required scan-marker stage or heuristic orientation/order check**.
+   Before provider calls, bounded offline scanner registration compares each page
+   to the approved layout; uncertainty stops with page/script details. Preserve raw
+   pages, registered pages and hash-bound evidence; never reorder scans. Source corrections need a fresh output directory,
    preparation, review and approvals. Missing approval-bound images require an
    explicit verified-backup recovery decision, not silent regeneration.
 6. Read [grading](references/grading.md). Import structured XLSX with `import-rubric`,

@@ -37,7 +37,7 @@ metadata only. No inference quality, speed or pricing is established by discover
 | Historical task | Current task/control |
 |---|---|
 | Personalized answer sheets | Offline `answer-sheets`; inspect identity/pagination; LibreOffice for DOCX conversion |
-| Input validation | Offline `preflight`; no scan-marker/orientation/order heuristics or automatic alignment |
+| Input validation | Offline `preflight`; no scan-marker/orientation/order heuristics |
 | Attendance | `prepare-attendance`, full human review, `approve-attendance` |
 | Rubric | XLSX `import-rubric` or paid DOCX `extract-rubric`, review then `approve-rubric` |
 | Cited fact-checking | Native AgentCore Web Answer via Strands MCP; one call/question, no extra application synthesis model; preview/consent, all citations and mandatory human review; never approves |
@@ -70,7 +70,8 @@ the invariant; child runs use current human-approved parent identity lineage and
 require fresh review, not new raw-OCR identity guesses.
 Roster consistency cannot prove identity or other page order/completeness.
 
-Preserve images byte-for-byte, with no automatic rotation/reordering/alignment.
+Before provider calls, bounded offline registration stops on uncertain pages and
+preserves raw and registered pages with hash-bound evidence; never reorder scans.
 Source corrections require a new output directory, preparation, review and approvals.
 Hash-bound approvals are local records, not tamper-proof identity proof.
 Review URLs, archives and opt-in caches remain private. All paid stages/retries

@@ -186,8 +186,10 @@ uv run handwriting-grader grade --exam exam.yaml \
 Review and approve configured attendance separately. DOCX `extract-rubric` and
 optional `suggest-regions` are paid Strands calls: preview and consent first.
 All pages/boxes need human region review. There is no required scan-marker stage,
-heuristic orientation/order check or automatic alignment. Never automatically
-rotate/reorder scans or regenerate approval-bound evidence. Source corrections
+or heuristic orientation/order check. Before grading, bounded offline registration aligns
+scans to approved pages; uncertainty stops before model calls with page/script details.
+Raw and registered pages and hash-bound evidence are preserved; never reorder scans
+or regenerate approval-bound evidence. Source corrections
 require fresh preparation, review and approvals in a new output directory.
 
 After region approval, extract **ALL scripts' ID/CLASS/NAME metadata before

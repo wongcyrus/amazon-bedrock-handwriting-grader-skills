@@ -51,6 +51,10 @@ class RegradingTests(unittest.TestCase):
         for idx in range(2):
             img = Image.new("RGB", (200, 300), "white")
             draw = ImageDraw.Draw(img)
+            for box in ((5, 5, 90, 60), (110, 5, 195, 60),
+                        (5, 230, 90, 295), (110, 230, 195, 295)):
+                draw.rectangle(box, outline="black", width=2)
+                draw.text((box[0] + 5, box[1] + 5), "Form", fill="black")
             for y_off in range(2, 100, 6):
                 draw.line([(0, y_off), (200, y_off)], fill="black", width=2)
             draw.text((10, 120), f"Page {idx}", fill="black")
@@ -123,6 +127,20 @@ class RegradingTests(unittest.TestCase):
             row[11].value = "yes"
         book.save(path)
         book.close()
+
+    def test_child_lineage_rechecks_parent_scanner_evidence(self):
+        from handwriting_grader.grade_review import verify_grading_run
+
+        child = regrade(self.config, self.root, self.exam, "scanner-child", None, "1",
+                        self.models, "endpoint", "v1", provider_factory=FakeGrader)
+        original = self.parent / "original-images" / "0.jpg"
+        saved = original.read_bytes()
+        original.write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "original scanner image changed"):
+            verify_grading_run(self.config, self.root, self.exam, run_id="scanner-child")
+        original.write_bytes(saved)
+        self.assertEqual(verify_grading_run(self.config, self.root, self.exam,
+                                            run_id="scanner-child")[0], child / "grading")
 
     def test_child_review_diagnostics_uses_selected_run(self):
         child = regrade(self.config, self.root, self.exam, "check-child", None, "1",

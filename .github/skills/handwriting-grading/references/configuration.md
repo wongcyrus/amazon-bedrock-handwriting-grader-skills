@@ -25,8 +25,9 @@ answers. IDs must be nonempty, complete, unique and cover the PRESENT roster
 exactly, preserving leading zeroes without requiring roster order. All recovery
 rechecks the gate; child runs validate current approved parent identity lineage
 and require fresh review. This does not prove identity or other page ordering.
-No scan-marker, heuristic orientation/order check or automatic alignment is
-required. Never rotate/reorder or silently regenerate evidence. Source corrections
+No scan-marker or heuristic orientation/order check is required. Bounded offline
+registration runs before grading; uncertainty stops before provider calls. Preserve
+raw and registered pages and evidence; never reorder or silently regenerate evidence. Source corrections
 require fresh preparation, review and approvals in a new output directory.
 
 ## Amazon Bedrock model IDs, credentials and consent

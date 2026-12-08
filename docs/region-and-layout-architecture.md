@@ -31,15 +31,17 @@ Exam answer sheets use physical pixel bounding boxes anchored to rendered 200 DP
 ## 2. Input Validation & Layout Preparation (`prepare-regions`)
 
 1. Run offline `preflight` for input validation. There is no required scan-marker
-   stage, heuristic orientation/order check or automatic page alignment.
+   stage or heuristic orientation/order check.
 2. `prepare-regions` reads `exam.scanned_pdf` and `layout.pages_per_student`.
 3. Uses `render_pdf_to_images` (`pypdfium2`) to render the first script's $N$ pages into `output/regions/images/0.jpg`, `1.jpg`, etc.
 4. Generates `output/regions/manifest.json` recording pixel dimensions `(width, height)` and SHA-256 hashes for each layout page.
 5. Regions can be approved interactively in `review-regions` or headlessly after editing `annotations.json` via `handwriting-grader approve-regions --exam exam.yaml --confirm-reviewed`.
 
 Review the first script's orientation, order and boxes. Newly rendered grading
-images are preserved byte-for-byte, never automatically rotated, reordered or
-aligned. Input, page-count, dimension and approval validation remains. Source
+pages are registered offline against approved references before provider calls.
+Bounded corrections require at least three reliable landmarks and sufficient agreement;
+uncertainty stops with page/script details. Raw and registered images and hash-bound
+evidence are preserved. No reordering or orientation/order inference occurs. Source
 changes require a fresh output directory, preparation, review and approvals,
 not silent regeneration of existing evidence.
 

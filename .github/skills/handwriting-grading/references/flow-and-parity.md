@@ -103,9 +103,10 @@ metadata, bypass known-rejected cache entries and recheck all IDs before answers
 Children validate current human-approved parent identity lineage rather than new
 raw-OCR guesses and require fresh full child identity/score review.
 
-No required scan-marker stage, heuristic orientation/order check or automatic
-alignment remains. Never automatically rotate/reorder or silently regenerate
-approval-bound images. Correct source inputs only with fresh preparation, review
+No required scan-marker stage or heuristic orientation/order check remains.
+Bounded offline registration runs before provider calls and stops on uncertainty;
+raw and registered images and evidence are retained. Never reorder or silently
+regenerate approval-bound images. Correct source inputs only with fresh preparation, review
 and approvals in a new output directory. Missing evidence needs an explicitly
 authorized verified exact-backup recovery.
 
